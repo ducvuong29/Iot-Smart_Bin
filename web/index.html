@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Smart Waste · Giám sát thùng rác</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/assets/style.css">
+  <script src="/assets/vendor/chart.umd.min.js" defer></script>
+  <script src="/assets/dashboard.js" defer></script>
+</head>
+<body>
+  <header class="top"><div class="wrap top-inner"><strong>Smart Waste</strong><span id="connection" role="status">Đang kết nối…</span></div></header>
+  <main class="wrap">
+    <h1>Giám sát thùng rác</h1>
+    <dl class="metrics">
+      <div><dt>Cần thu gom</dt><dd><strong id="priority">—</strong><p id="threshold"></p></dd></div>
+      <div><dt>Đang gửi số đo</dt><dd><strong id="online">—</strong><p id="device-summary"></p></dd></div>
+      <div><dt>Mức đầy cao nhất</dt><dd><strong id="fullest">—</strong><p id="fullest-bin">Chưa có số đo mới</p></dd></div>
+    </dl>
+    <section class="panel" aria-labelledby="bins-heading">
+      <h2 id="bins-heading">Thứ tự thu gom</h2>
+      <div class="scroll">
+        <table>
+          <thead><tr><th scope="col">Thùng</th><th scope="col">Khu vực</th><th scope="col">Mức đầy</th><th scope="col">Trạng thái</th><th scope="col">Lần cập nhật</th><th scope="col">Thao tác</th></tr></thead>
+          <tbody id="bins"></tbody>
+        </table>
+      </div>
+      <p id="collection-status" role="status"></p>
+    </section>
+    <div class="details">
+      <section class="panel" aria-labelledby="history-heading">
+        <div class="section-header">
+          <h2 id="history-heading">Lịch sử mức đầy</h2>
+          <div class="history-filters">
+            <select id="history-bin" aria-label="Thùng hiển thị lịch sử"></select>
+            <select id="history-range" aria-label="Khoảng thời gian">
+              <option value="1h">1 giờ</option>
+              <option value="24h">24 giờ</option>
+            </select>
+          </div>
+        </div>
+        <p id="history-note" role="status"></p>
+        <div id="history-plot" hidden>
+          <div class="chart-summary">
+            <strong id="history-latest"></strong>
+            <div class="chart-legend">
+              <span id="history-threshold" class="chart-threshold"></span>
+              <span id="history-collection-key" class="chart-collection-key" hidden>Đã thu gom</span>
+            </div>
+          </div>
+          <div class="chart"><canvas id="chart" role="img"></canvas></div>
+          <p id="history-collections" hidden></p>
+        </div>
+      </section>
+      <section class="panel" aria-labelledby="areas-heading">
+        <h2 id="areas-heading">Theo khu vực</h2>
+        <p>Mức đầy trung bình của các thùng đang gửi dữ liệu.</p>
+        <ul id="areas"></ul>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
