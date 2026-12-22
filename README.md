@@ -1,117 +1,236 @@
-# Smart Waste
+# Smart Waste – quản lý thùng rác thông minh
 
-Dashboard theo dõi mức đầy, lịch sử của từng thùng và mức đầy trung bình theo khu vực. Bản demo có ba thùng mô phỏng và một mã dành cho ESP32.
+Triển khai theo báo cáo bài 2 (nhóm 16): ESP32 + HC-SR04 → MQTT (Mosquitto) → Node.js → PostgreSQL → web Next.js.
 
-## Chạy trên máy tính
+Đặc tả và các quyết định đã thống nhất: [SYSTEM.md](SYSTEM.md).
 
-Mở hai cửa sổ PowerShell trong thư mục `SmartWaste` của bản mã bạn nhận. Ở cửa sổ thứ nhất, cài thư viện và khởi động backend.
+```
+smart-waste/
+├─ hardware/wiring.svg        Sơ đồ đấu nối (mở bằng trình duyệt)
+├─ firmware/smart_waste/      Code ESP32 (Arduino IDE)
+├─ broker/                    Cấu hình Mosquitto, phân quyền (ACL), script tạo tài khoản
+├─ backend/                   Node.js: nhận MQTT, lưu CSDL, cảnh báo, phân tích, REST + WebSocket
+├─ web/                       Next.js: bản đồ, ưu tiên thu gom, chi tiết thùng, giao diện nhân viên, quản trị
+└─ simulator/                 Python: thùng mô phỏng gửi dữ liệu cùng định dạng thùng thật
+```
+
+## 1. Lắp phần cứng
+
+Mở [hardware/wiring.svg](hardware/wiring.svg) và lắp theo sơ đồ.
+
+| Linh kiện | Chân ESP32 | Ghi chú |
+|---|---|---|
+| HC-SR04 VCC / GND | VIN (5 V) / GND | Cấp nguồn qua cổng USB của ESP32 |
+| HC-SR04 TRIG | **GPIO23** | Báo cáo ghi GPIO5, nhưng GPIO5 là chân khởi động nên đã đổi |
+| HC-SR04 ECHO | GPIO18 | Qua R1 = 1,5 kΩ; điểm giữa nối R2 = 2,2 kΩ xuống GND (hạ 5 V → khoảng 3,0 V) |
+| Reed switch (nắp) | GPIO27 + GND | Đóng khi nắp đóng; nam châm gắn trên nắp |
+| Nút "đã thu" | GPIO26 + GND | Giữ nút khi cắm điện để mở lại trang cài đặt Wi-Fi |
+| LED xanh / vàng / đỏ | GPIO25 / 33 / 32 | Mỗi LED qua điện trở 220 Ω (khoảng 5–6 mA), chân ngắn về GND |
+| Đo pin 18650 (tuỳ chọn) | GPIO34 | Chia áp 2,2 kΩ / 2,2 kΩ; bật `HAS_BATTERY_DIVIDER` trong code |
+
+Các chân đã né: GPIO0, 2, 5, 12, 15 (ảnh hưởng khởi động), GPIO6–11 (nối flash), GPIO1, 3 (Serial), GPIO34–39 chỉ đọc vào.
+
+Trước khi cắm ESP32, đo điện áp ở điểm giữa R1–R2 khi cảm biến hoạt động: phải dưới 3,3 V (khoảng 3,0 V), không được 5 V.
+
+**Tính điện trở (chỉ dùng các loại 100, 220, 680, 1,5 k, 2,2 kΩ):**
+- **Cầu chia áp ECHO:** V = 5 × 2,2 / (1,5 + 2,2) ≈ 2,97 V. ESP32 hiểu mức cao từ khoảng 2,5 V và chịu tối đa 3,6 V, nên an toàn. Dòng qua cầu khoảng 1,4 mA. Không dùng 680 Ω + 1,5 kΩ vì cho ra 3,44 V, vượt 3,3 V.
+- **LED 220 Ω ở 3,3 V:** đỏ và vàng (sụt áp khoảng 2,0 V) chạy khoảng 6 mA; xanh lá thường (khoảng 2,1 V) khoảng 5 mA. Nếu LED xanh lá loại rất sáng (sụt áp khoảng 3,0 V) bị mờ thì đổi sang 100 Ω, được khoảng 3 mA. Mỗi chân ESP32 nên dưới 20 mA, nên đều đạt.
+- **Đo pin:** chỉ có nghĩa khi cấp nguồn bằng pin 18650 (sạc dự phòng luôn ra 5 V). Cầu 2,2 kΩ / 2,2 kΩ chia đôi điện áp (4,2 V → 2,1 V), nhưng tiêu hao liên tục khoảng 1 mA. Dùng sạc dự phòng hoặc adapter thì bỏ qua phần này.
+- **Nút và reed switch:** không cần điện trở, code bật điện trở kéo lên có sẵn trong ESP32.
+
+## 2. Cài phần mềm trên laptop (một lần)
+
+Máy đã có Node.js 26, Python 3.13, Mosquitto 2.1 và Arduino IDE (lõi ESP32 4.0, thư viện ArduinoJson). Cần cài thêm **PostgreSQL**:
 
 ```powershell
-python -m pip install -r requirements.txt
-python app.py
+winget install -e --id PostgreSQL.PostgreSQL.17
 ```
 
-Ở cửa sổ thứ hai, chạy chương trình giả lập.
+Trong lúc cài, đặt mật khẩu cho tài khoản `postgres` và ghi lại. Sau đó tạo CSDL:
 
 ```powershell
-python simulator.py
+& "C:\Program Files\PostgreSQL\17\bin\psql.exe" -U postgres -c "CREATE DATABASE smartwaste"
 ```
 
-Mở [dashboard](http://127.0.0.1:8000/). Sau vài giây, bảng sẽ hiện ba thùng đang gửi dữ liệu và thùng Sảnh A ở mức cần thu gom. Chọn từng thùng và khoảng **1 giờ** hoặc **24 giờ** để xem các mẫu trong khoảng đó. Di chuột trên đường để xem thời điểm và phần trăm của từng mẫu. Đường nét đứt đánh dấu ngưỡng thu gom. Flask phục vụ Chart.js từ `web/vendor/`. Dừng simulator khoảng 45 giây để kiểm tra trạng thái dữ liệu cũ. Khởi động lại server để kiểm tra lịch sử đã lưu.
-
-Sau khi đổ rác, bấm **Xác nhận thu gom** ngay trên dòng của thùng ở **Thứ tự thu gom**. Flask ghi thời điểm vào SQLite, đưa mức đầy hiển thị về 0% và mở biểu đồ của thùng đó. Mốc xanh lam đánh dấu lúc thu gom, còn các số đo cũ vẫn nằm trong lịch sử. Mức đầy của thùng thật lấy theo số đo ESP32 tiếp theo. Thùng giả lập gửi 0% ở lượt kế tiếp rồi tăng dần và dừng ở 100% cho đến khi thu gom. Nếu simulator đang chạy lúc cập nhật mã, khởi động lại bằng `python simulator.py`.
-
-### Thử mất kết nối và lỗi cảm biến
-
-Dừng simulator đang chạy bằng `Ctrl+C`, rồi chạy:
+Lấy IP của laptop trong mạng Wi-Fi (dòng **IPv4 Address**), ESP32 và điện thoại sẽ dùng IP này:
 
 ```powershell
-python simulator.py --offline demo-01 --sensor-error demo-02
+ipconfig
 ```
 
-**Sảnh A** (`demo-01`) gửi một số đo rồi ngừng liên lạc. Sau 45 giây dashboard hiện **Mất kết nối**. **Hành lang A** (`demo-02`) tiếp tục liên lạc nhưng báo **Lỗi cảm biến**, nên giờ liên lạc vẫn cập nhật trong khi giờ đo giữ nguyên. **Cổng B** tiếp tục gửi số đo bình thường. Chạy lại `python simulator.py` để cả ba thùng trở về chế độ bình thường.
-
-## Dữ liệu đi qua hệ thống như thế nào?
-
-```mermaid
-flowchart LR
-    A[HC-SR04] -->|Khoảng cách| B[Firmware ESP32]
-    B -->|Wi-Fi · HTTP POST JSON| C[Flask API]
-    S[Giả lập Python] -->|HTTP POST JSON| C
-    C -->|Lưu và đọc số đo| D[(SQLite)]
-    E[Web dashboard] -->|HTTP GET mỗi 3 giây| C
-```
-
-| API | Vai trò |
-| --- | --- |
-| `POST /api/telemetry` | Nhận JSON như `{"bin_id":"esp32-01","distance_cm":14}` và trả 201. Báo lỗi bằng `{"bin_id":"esp32-01","sensor_error":true}`, nhận 200 và chỉ cập nhật lần liên lạc. |
-| `GET /api/bins` | Trả số đo mới nhất, trạng thái và thứ tự thu gom |
-| `GET /api/bins/esp32-01/history` | Trả tối đa 30 mẫu gần nhất của thùng |
-| `GET /api/bins/esp32-01/history?range=1h` | Trả số đo và các lần thu gom trong 1 giờ qua. Dùng `range=24h` để xem 24 giờ qua. |
-| `POST /api/bins/esp32-01/collections` | Ghi một lần thu gom theo đồng hồ máy chủ. JSON có `event_id` gồm 32 ký tự hex thường. Gửi lại cùng mã và thùng sẽ nhận kết quả đã lưu. |
-
-Backend đánh dấu thời điểm nhận và tính phần trăm từ hai mốc hiệu chuẩn của từng thùng. Với mốc rỗng 50 cm và mốc đầy 5 cm, khoảng cách 14 cm tương ứng 80%. Công thức là `100 × (mốc rỗng − khoảng cách) / (mốc rỗng − mốc đầy)`, giới hạn trong 0–100%.
-
-Bảng ưu tiên xếp các thùng đang gửi theo mức đầy giảm dần và gắn nhãn cần thu gom từ 80%. Thẻ mức đầy cao nhất chỉ tính các thùng có số đo trong 45 giây gần nhất. Một cảm biến chỉ ước tính độ đầy theo chiều cao tại điểm đo.
-
-## Nối ESP32 thật
-
-### 1. Chuẩn bị và đấu dây
-
-Sơ đồ dưới đây dùng ESP32 DevKit có GPIO 25 và 26, một HC-SR04 loại 5 V, dây nối, điện trở 1 kΩ và 2 kΩ, cùng cáp USB truyền dữ liệu. Ngắt nguồn khi đấu dây.
-
-| Chân HC-SR04 | Nối vào |
-| --- | --- |
-| VCC | Chân 5 V của bo |
-| GND | GND của bo |
-| TRIG | GPIO 25 |
-| ECHO | Qua điện trở 1 kΩ đến nút GPIO 26. Từ nút đó nối điện trở 2 kΩ xuống GND. |
-
-Mạch chia áp hạ tín hiệu ECHO từ 5 V xuống khoảng 3,3 V trước khi vào ESP32. Gắn cảm biến hướng xuống bề mặt cần đo. [Hướng dẫn đấu ESP32 và HC-SR04](https://make.cs.umass.edu/uc/ultrasonic.html)
-
-### 2. Mở backend trên mạng nội bộ
-
-Cho bo và máy tính vào cùng mạng Wi-Fi có băng tần 2,4 GHz cho ESP32 DevKit. Dừng server cũ nếu đang chạy. Chạy các lệnh sau trong thư mục `SmartWaste`.
+Mở tường lửa cho MQTT (1883), backend (4000) và web (3000). Chạy PowerShell **với quyền Administrator**:
 
 ```powershell
-python -m pip install -r requirements.txt
-python app.py --host 0.0.0.0
+New-NetFirewallRule -DisplayName "Smart Waste" -Direction Inbound -Protocol TCP -LocalPort 1883,3000,4000 -Action Allow -Profile Private
 ```
 
-Giữ terminal đó mở. Trong terminal khác, chạy `ipconfig` và lấy **IPv4 Address** của card Wi-Fi đang kết nối. Ví dụ, nếu IP là `192.168.1.10` thì URL gửi dữ liệu là `http://192.168.1.10:8000/api/telemetry`. `0.0.0.0` dùng khi khởi động Flask, còn ESP32 cần IP LAN cụ thể của máy tính. Trên một thiết bị khác cùng mạng, mở dashboard với IP thực để kiểm tra đường mạng trước khi nạp firmware. Dùng mạng lab tin cậy vì API demo nhận số đo qua HTTP và chưa có xác thực.
+Mạng Wi-Fi trên laptop cần ở chế độ **Private**. Laptop, ESP32 và điện thoại phải cùng một mạng **2.4 GHz**.
 
-### 3. Cấu hình và nạp firmware
+## 3. Chạy hệ thống
 
-Trong Arduino IDE, cài gói **esp32 by Espressif Systems** qua Boards Manager. Mở [sketch](firmware/smart_waste_bin/smart_waste_bin.ino), chọn đúng board và cổng COM, ví dụ **ESP32 Dev Module** cho bo DevKit ESP32 thông dụng. [Hướng dẫn cài gói ESP32](https://docs.espressif.com/projects/arduino-esp32/en/latest/installing.html)
+Mỗi bước chạy trong một cửa sổ PowerShell riêng và giữ cửa sổ mở.
 
-Trong PowerShell tại thư mục `SmartWaste`, tạo cấu hình nếu thư mục sketch chưa có `device-config.h`:
+### 3.1 MQTT broker
+
+Windows có sẵn dịch vụ Mosquitto dùng cổng 1883. Nếu dịch vụ đang chạy, tắt nó (PowerShell Administrator):
 
 ```powershell
-$sketchDir = 'firmware/smart_waste_bin'
-if (!(Test-Path -LiteralPath "$sketchDir/device-config.h")) {
-    Copy-Item -LiteralPath "$sketchDir/device-config.h.example" -Destination "$sketchDir/device-config.h"
-}
+Stop-Service mosquitto
 ```
 
-Mở `device-config.h` bằng trình soạn thảo. Điền tên và mật khẩu Wi-Fi cục bộ, đổi `TELEMETRY_URL` thành URL LAN ở bước 2, và giữ `BIN_ID` là `esp32-01` cho thùng đầu tiên. File này được Git bỏ qua. Khi bàn giao, gửi mã và file `.example` để người nhận điền cấu hình của họ. Sau đó nhấn **Verify** rồi **Upload** trong Arduino IDE.
+Tạo tài khoản MQTT: một cho backend, một cho mỗi thùng (**tên tài khoản = mã thùng**):
 
-### 4. Kiểm tra và hiệu chuẩn
+```powershell
+cd smart-waste\broker
+.\add-user.ps1 backend <mật-khẩu-backend>
+.\add-user.ps1 BIN-01 <mật-khẩu-thùng-thật>
+.\add-user.ps1 SIM-01 <mật-khẩu-mô-phỏng>
+.\add-user.ps1 SIM-02 <mật-khẩu-mô-phỏng>
+.\add-user.ps1 SIM-03 <mật-khẩu-mô-phỏng>
+```
 
-Mở **Serial Monitor** ở **115200 baud**. Khi chạy thành công sẽ thấy dòng dạng `Distance 14.00 cm, HTTP 201`. Mở [dashboard](http://127.0.0.1:8000/), tìm dòng `esp32-01` và đưa một vật phẳng tới gần cảm biến. Mức đầy phải tăng khi khoảng cách giảm.
+Nếu PowerShell chặn script, chạy một lần: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 
-Khi ESP32 vẫn vào Wi‑Fi nhưng không nhận được tín hiệu ECHO hợp lệ, firmware gửi báo lỗi và in `Sensor error, HTTP 200`. Dashboard giữ lại lần đo hợp lệ gần nhất để đối chiếu. Thiết bị dừng liên lạc từ 45 giây trở lên sẽ hiện **Mất kết nối**.
+Chạy broker:
 
-Đo từ cảm biến đến đáy khi thùng rỗng và đến vạch bạn coi là đầy. Thay cặp `50, 5` của `esp32-01` trong `BINS` tại [app.py](app.py), rồi khởi động lại Flask. Khi thêm thùng, đăng ký mã riêng cùng hai mốc hiệu chuẩn và điền mã tương ứng trong cấu hình của bo mới.
+```powershell
+.\start.ps1
+```
+
+Thêm tài khoản mới sau này thì phải tắt broker (`Ctrl+C`) và chạy lại `start.ps1`.
+
+### 3.2 Backend
+
+```powershell
+cd smart-waste\backend
+copy .env.example .env
+notepad .env
+```
+
+Sửa trong `.env`: mật khẩu PostgreSQL trong `DATABASE_URL`, `MQTT_PASSWORD` (mật khẩu backend ở bước trên), `JWT_SECRET` (chuỗi ngẫu nhiên ≥ 32 ký tự), `ADMIN_EMAIL`, `ADMIN_PASSWORD`. Sau đó:
+
+```powershell
+npm install
+npm start
+```
+
+Lần đầu chạy, backend tự tạo bảng và tài khoản quản trị. Kiểm tra logic phân tích: `npm test`.
+
+### 3.3 Web
+
+```powershell
+cd smart-waste\web
+npm install
+npm run build
+npm start
+```
+
+Mở `http://localhost:3000` trên laptop, hoặc `http://<IP-laptop>:3000` trên điện thoại. Đăng nhập bằng `ADMIN_EMAIL` / `ADMIN_PASSWORD`.
+
+### 3.4 Khai báo thùng trên web
+
+Vào **Quản trị**:
+1. Thêm khu vực, ví dụ "Nhà A".
+2. Thêm thùng `BIN-01`, nguồn **Thùng thật**, nhập vị trí (vĩ độ, kinh độ) và khu vực.
+3. Thêm `SIM-01`, `SIM-02`, `SIM-03`, nguồn **Mô phỏng**.
+4. Tạo tài khoản **Nhân viên thu gom** cho người dùng điện thoại.
+
+Mã thùng trên web phải trùng tên tài khoản MQTT, nếu không broker sẽ chặn hoặc backend bỏ qua dữ liệu.
+
+### 3.5 Nạp firmware ESP32
+
+1. Arduino IDE → mở `firmware/smart_waste/smart_waste.ino`.
+2. Chọn board **ESP32 Dev Module** và cổng COM.
+3. Nhấn **Upload**. Mở **Serial Monitor** ở 115200 baud.
+4. Lần đầu, ESP32 phát Wi-Fi `SmartWaste-xxxx` (mật khẩu `12345678`, đèn vàng nhấp nháy). Điện thoại nối vào, mở `http://192.168.4.1`, nhập:
+   - Tên và mật khẩu Wi-Fi 2.4 GHz
+   - IP laptop (từ `ipconfig`), cổng `1883`
+   - Mã thùng `BIN-01` và mật khẩu MQTT của `BIN-01`
+5. ESP32 khởi động lại, kết nối và gửi dữ liệu. Serial in dạng `d=32.4 cm fill=44.0 q=0 queue=0 wifi=1 mqtt=1`.
+
+Muốn đổi Wi-Fi hoặc IP laptop: giữ nút "đã thu" trong lúc cắm điện.
+
+### 3.6 Hiệu chuẩn thùng thật
+
+Trên **Quản trị**, dòng `BIN-01`:
+1. Thùng rỗng, nắp đóng → **Đo mốc rỗng**.
+2. Đặt một tấm bìa phẳng ở vạch bạn coi là đầy, nắp đóng → **Đo mốc đầy**.
+
+Backend lưu hai mốc và đẩy cấu hình xuống ESP32 (bản tin retained). Có thể nhập tay trong ô "Khoảng cách tới đáy khi rỗng / tới vạch đầy". Mốc đầy nên cách cảm biến ≥ 5 cm.
+
+### 3.7 Thùng mô phỏng
+
+```powershell
+cd smart-waste\simulator
+py -m pip install -r requirements.txt
+py simulator.py --password <mật-khẩu-mô-phỏng> --speed 30
+```
+
+`--speed 30` cho rác đầy nhanh gấp 30 lần để demo. Thử lỗi:
+- `--offline SIM-02 --offline-after 60`: SIM-02 im lặng sau 60 s → cảnh báo mất kết nối.
+- `--fault SIM-03`: SIM-03 gửi mẫu SUSPECT → cảnh báo cảm biến bất thường.
+
+Muốn mô phỏng gửi nhanh hơn 60 s/lần, sửa **Chu kỳ gửi** của thùng SIM trên trang Quản trị.
+
+## 4. Luồng dữ liệu
+
+```
+ESP32: mỗi 10 s, nắp đóng → đo 5 lần lấy trung vị → kiểm tra (OK/SUSPECT) → tính mức đầy
+  → gửi khi đến chu kỳ 60 s, mức đầy đổi ≥ 5%, qua ngưỡng hoặc đổi chất lượng
+  → hàng đợi RAM 200 bản ghi, gửi QoS 1, chỉ xoá khi broker xác nhận (mất mạng vẫn đo, có mạng gửi bù)
+Mosquitto: tài khoản + ACL theo thùng; LWT báo offline sau ~45 s mất liên lạc
+Backend: kiểm tra schema → chống trùng UNIQUE(bin_id, boot_id, seq) → lưu → phát hiện thu gom
+  → cảnh báo → báo web qua WebSocket; PUBACK chỉ gửi sau khi ghi CSDL xong
+Web: REST (đăng nhập JWT) + WebSocket để tự cập nhật
+```
+
+| Chủ đề MQTT | Chiều | Nội dung |
+|---|---|---|
+| `smartwaste/bins/{mã}/telemetry` | thùng → server | `boot_id, seq, age_ms, distance_cm, fill_pct, lid_open, quality, rssi, battery_v, source` |
+| `smartwaste/bins/{mã}/event` | thùng → server | Nút "đã thu": `{"type":"COLLECTION", boot_id, seq, age_ms}` |
+| `smartwaste/bins/{mã}/status` | thùng → server | `online` / `offline` (LWT, retained) |
+| `smartwaste/bins/{mã}/config` | server → thùng | `empty_cm, full_cm, warn_pct, full_pct, period_s` (retained) |
+| `smartwaste/bins/{mã}/cmd` | server → thùng | `ping`, `calibrate` (`target: empty/full`), `collected` (mô phỏng) |
+| `smartwaste/bins/{mã}/reply` | thùng → server | Kết quả `ping` / `calibrate` |
+
+**Quy tắc chính:**
+- Mẫu **SUSPECT**: cảm biến không đo được, ngoài khoảng hiệu chuẩn ±3 cm, hoặc mức đầy nhảy ≥ 30% mà nắp không mở. Mẫu nhảy được chấp nhận nếu mẫu kế tiếp xác nhận (lệch < 5%).
+- **Thu gom**: mức đầy giảm ≥ 30% sau khi nắp mở, nút trên thùng, hoặc nút "Đã thu" trên web. Các ghi nhận trong 10 phút được gộp làm một, nên không bị đếm hai lần.
+- **Cảnh báo**: sắp đầy ≥ 70%, đầy ≥ 85% (đổi được theo từng thùng); mất kết nối (LWT, hoặc im lặng quá 2 chu kỳ); 3 mẫu SUSPECT liên tiếp khi nắp đóng.
+- **Phân tích**: tốc độ đầy = hồi quy tuyến tính các mẫu OK từ lần thu gom gần nhất (tối đa 24 giờ); thời điểm dự kiến đầy; ưu tiên: đầy → sắp đầy → bình thường, cùng nhóm thì thùng sắp chạm ngưỡng sớm hơn đứng trước.
+- **Thời điểm đo**: ESP32 không cần đồng hồ (không phụ thuộc Internet/NTP). Mỗi bản tin mang `age_ms` = tuổi của mẫu; server tính `measured_at = lúc nhận − age_ms`, nên mẫu gửi bù vẫn đúng giờ.
+
+## 5. Kiểm chứng theo báo cáo
+
+| Mã | Cách thử |
+|---|---|
+| F1, N1 | Đổ vật liệu tới 0/25/50/75/100% chiều cao, so với thước; mở nắp → Serial báo `q=2`, không lấy mẫu |
+| F2, N3 | Tắt router 5 phút: Serial thấy `queue` tăng; bật lại → hàng đợi về 0, biểu đồ không bị hổng, không trùng |
+| F3 | Sửa ngưỡng/chu kỳ trên Quản trị → Serial in `Cau hinh moi` |
+| F4, N4 | Rút điện ESP32 → khoảng 45 s sau bản đồ chuyển "Mất kết nối" |
+| F5, N2 | Đổ rác vượt 70%/85%, rút dây ECHO → cảnh báo hiện trên Tổng quan |
+| F6 | Đổ rác 10 lần → trang chi tiết thùng đếm 10 lần thu gom |
+| F7 | `npm test` trong backend (dữ liệu tốc độ biết trước), nút **Xuất CSV** |
+| F8 | Chạy simulator: thùng đầy/sắp đầy luôn ở đầu danh sách và trang Thu gom |
+| N5 | Thêm SIM-04…SIM-10 (tài khoản + khai báo web), chạy `--bins SIM-01,...,SIM-10` |
+| N6 | Chạy liên tục 168 giờ bằng adapter 5 V; xuất CSV để làm bằng chứng |
+
+## 6. Khác với báo cáo và giới hạn
+
+- **TRIG ở GPIO23** thay vì GPIO5 (GPIO5 là chân khởi động).
+- **Chưa bật TLS/HTTPS** (rủi ro R6): đã có tài khoản và ACL riêng từng thùng, đăng nhập JWT, giới hạn đăng nhập sai. Chỉ chạy trong mạng LAN tin cậy; bật TLS trước khi đưa ra ngoài lab.
+- Bảng `bins` thêm cột `image_url` cho ảnh minh hoạ (F4) và `period_s` cho chu kỳ gửi.
+- Gợi ý thứ tự đi dùng "đi tới thùng gần nhất", không tối ưu lộ trình (ngoài phạm vi báo cáo).
+- Nền bản đồ OpenStreetMap cần Internet; không có mạng thì các điểm vẫn hiện trên nền trống.
+- Hàng đợi trên ESP32 nằm trong RAM: mất Wi-Fi thì giữ được (khoảng 200 bản ghi ≈ 3 giờ), mất điện thì mất phần chưa gửi.
+
+## 7. Xử lý sự cố
 
 | Hiện tượng | Kiểm tra |
-| --- | --- |
-| `Waiting for Wi-Fi` | Tên mạng, mật khẩu và mạng 2,4 GHz. |
-| `No valid echo` | Dây TRIG/ECHO, GND chung và vật phản xạ trong khoảng đo. |
-| Mã HTTP âm | Flask có đang chạy, IP LAN và cổng có đúng. Nếu thiết bị khác cũng không mở được dashboard qua IP LAN, kiểm tra tường lửa và mạng có chặn giao tiếp giữa thiết bị hay không. |
-| HTTP 404 | Đường dẫn phải kết thúc bằng `/api/telemetry` và `BIN_ID` phải có trong danh sách thùng của backend. |
-
-## Repo đọc trước
-
-- Cách mô phỏng nhiều thùng, dashboard và ưu tiên thu gom. [mashalsoumya-cyber/Smart-Waste-Management](https://github.com/mashalsoumya-cyber/Smart-Waste-Management)
-- Cách chia firmware, API và frontend khi ESP32 gửi HTTP. [Deepika150771/smart-bin](https://github.com/Deepika150771/smart-bin)
-- Wokwi và firmware ESP32 nếu học MQTT. Khi dùng MQTT, ESP32 publish lên broker, backend subscribe để lưu vào SQLite, web tiếp tục đọc API. [PamudaUposath/iot-smart-waste-bin](https://github.com/PamudaUposath/iot-smart-waste-bin)
+|---|---|
+| Serial `wifi=0` | Tên/mật khẩu Wi-Fi, mạng 2.4 GHz. Giữ nút khi cắm điện để nhập lại |
+| `wifi=1 mqtt=0` | IP laptop, broker đang chạy, tường lửa cổng 1883, tài khoản MQTT đúng mã thùng |
+| Web không có dữ liệu thùng | Mã thùng trên web trùng tài khoản MQTT; log backend có dòng `bo qua ban tin` |
+| `fill=null q=1` liên tục | Dây TRIG/ECHO, cầu chia áp, GND chung; vật phản xạ nằm trong 2–400 cm |
+| Broker báo `Address already in use` | Dịch vụ Mosquitto của Windows đang chạy: `Stop-Service mosquitto` |
+| Backend báo `JWT_SECRET` | Đặt chuỗi ngẫu nhiên ≥ 32 ký tự trong `.env` |
