@@ -65,7 +65,7 @@ function DashboardBody() {
         <div className="kpi"><b>{alerts?.length ?? 0}</b><span>Cảnh báo đang mở</span></div>
       </div>
 
-      <div className="card"><h2>Bản đồ thùng rác</h2><BinMap bins={bins} /></div>
+      <div className="card"><h2>Bản đồ khuôn viên Bách khoa</h2><BinMap bins={bins} height={460} /></div>
 
       <div className="card">
         <div className="row" style={{ justifyContent: 'space-between' }}>

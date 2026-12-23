@@ -98,7 +98,7 @@ function Collector() {
       <h1>Thu gom</h1>
       {error && <div className="error">{error}</div>}
       <div className="card" ref={mapCard}>
-        <h2>Bản đồ thùng rác</h2>
+        <h2>Bản đồ khuôn viên Bách khoa</h2>
         <BinMap bins={filtered} height={planning ? 440 : 300} fitKey={area} route={route} start={start} end={end}
           onPick={picking ? (p) => setPlace(picking, { ...p, label: `Điểm trên bản đồ (${p.lat.toFixed(4)}, ${p.lng.toFixed(4)})` }) : undefined} />
         {planning && (

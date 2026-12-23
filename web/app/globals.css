@@ -28,6 +28,10 @@ th { font-size: 12px; color: #6c757d; font-weight: 600; text-transform: uppercas
 .fillbar .fill { height: 100%; }
 .fillbar span { position: absolute; inset: 0; text-align: center; font-size: 12px; line-height: 18px; font-weight: 600; }
 .map { width: 100%; border-radius: 8px; background: #e9ecef; z-index: 0; }
+.campus-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.campus-controls select { flex: 1 1 220px; max-width: 340px; }
+.map .campus-label { display: none; padding: 0 2px; border: 0; background: none; box-shadow: none; color: #632c24; font-size: 11px; font-weight: 700; text-shadow: 0 0 3px #fff, 0 0 3px #fff; }
+.map.show-campus-labels .campus-label { display: block; }
 .chart { width: 100%; height: auto; }
 button, .btn { font: inherit; padding: 8px 14px; border-radius: 6px; border: 1px solid #ced4da; background: #fff; cursor: pointer; }
 button.primary { background: #1c64c4; border-color: #1c64c4; color: #fff; }

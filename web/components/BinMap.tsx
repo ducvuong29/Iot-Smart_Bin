@@ -1,10 +1,12 @@
 'use client';
-import { useEffect, useRef } from 'react';
-import type { Map as LeafletMap, LayerGroup } from 'leaflet';
+import { useEffect, useRef, useState } from 'react';
+import type { Map as LeafletMap, LayerGroup, Polygon } from 'leaflet';
 import { type Bin, fmtPct, type Place, type RoutePlan, STATE_LABEL } from '@/lib/api';
+import { campusBoundary, campusPlaces } from '@/lib/campus';
 
 const COLOR = { FULL: '#d64545', WARN: '#e0a100', NORMAL: '#2f9e44', UNKNOWN: '#868e96', OFFLINE: '#495057' };
 const escape = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const campusExtent = campusBoundary.flat();
 
 // Bản đồ OpenStreetMap (cần Internet để tải nền bản đồ; không có mạng thì các điểm vẫn hiện trên nền trống)
 // fitKey: đổi giá trị (vd. khu vực đang lọc) thì bản đồ tự căn lại theo các thùng đang hiện
@@ -17,6 +19,9 @@ export function BinMap({ bins, height = 360, fitKey = '', route = null, start = 
   const map = useRef<LeafletMap | null>(null);
   const layer = useRef<LayerGroup | null>(null);
   const routeLayer = useRef<LayerGroup | null>(null);
+  const buildings = useRef<Polygon[]>([]);
+  const [ready, setReady] = useState(false);
+  const [place, setPlace] = useState('');
   const pick = useRef(onPick);
   pick.current = onPick;
   const fitted = useRef<string | null>(null);
@@ -25,27 +30,48 @@ export function BinMap({ bins, height = 360, fitKey = '', route = null, start = 
     let cancelled = false;
     import('leaflet').then((L) => {
       if (cancelled || !box.current || map.current) return;
-      map.current = L.map(box.current).setView([21.0055, 105.8433], 16);
+      const campusMap = L.map(box.current, { maxZoom: 20 });
+      map.current = campusMap;
+      campusMap.fitBounds(campusExtent, { padding: [18, 18], maxZoom: 18 });
       L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19, attribution: '© OpenStreetMap',
-      }).addTo(map.current);
+        maxNativeZoom: 19, maxZoom: 20,
+        attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
+      }).addTo(campusMap);
+      L.polygon(campusBoundary.map((ring) => [ring]), {
+        color: '#974330', weight: 2, dashArray: '6 5', fillOpacity: 0, interactive: false,
+      }).addTo(campusMap);
+      buildings.current = campusPlaces.map(({ name, outline }) =>
+        L.polygon(outline, { color: '#9b5241', weight: 1, fillColor: '#c67a63', fillOpacity: 0.28, interactive: false })
+          .addTo(campusMap)
+          .bindTooltip(escape(name), { permanent: true, direction: 'center', className: 'campus-label' }),
+      );
+      const updateLabels = () => box.current?.classList.toggle('show-campus-labels', campusMap.getZoom() >= 18);
+      campusMap.on('zoomend', updateLabels);
+      updateLabels();
       routeLayer.current = L.layerGroup().addTo(map.current); // dưới các điểm thùng
       layer.current = L.layerGroup().addTo(map.current);
       map.current.on('click', (e) => pick.current?.({ lat: e.latlng.lat, lng: e.latlng.lng }));
-      draw(L);
+      setReady(true);
     });
-    return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => {
+      cancelled = true;
+      map.current?.remove();
+      map.current = null;
+    };
   }, []);
 
   useEffect(() => {
-    if (map.current) import('leaflet').then(draw);
+    let cancelled = false;
+    if (ready) import('leaflet').then((L) => { if (!cancelled) draw(L); });
+    return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bins, route]);
+  }, [ready, bins, route, fitKey]);
 
   useEffect(() => {
+    if (!ready) return;
+    let cancelled = false;
     import('leaflet').then((L) => {
-      if (!map.current || !routeLayer.current) return;
+      if (cancelled || !map.current || !routeLayer.current) return;
       routeLayer.current.clearLayers();
       if (route) {
         L.polyline(route.path, { color: '#fff', weight: 10, opacity: 0.9, interactive: false }).addTo(routeLayer.current);
@@ -57,7 +83,8 @@ export function BinMap({ bins, height = 360, fitKey = '', route = null, start = 
         if (p) L.marker([p.lat, p.lng], { icon: L.divIcon({ className: 'pin', html: `<span>${text}</span>`, iconSize: [0, 0] }), interactive: false, zIndexOffset: 1000 }).addTo(routeLayer.current);
       }
     });
-  }, [route, start, end]);
+    return () => { cancelled = true; };
+  }, [ready, route, start, end]);
 
   useEffect(() => { map.current?.invalidateSize(); }, [height]);
 
@@ -78,12 +105,34 @@ export function BinMap({ bins, height = 360, fitKey = '', route = null, start = 
         .bindTooltip(route ? `${escape(b.name)} · ${fmtPct(b.fill_pct)}` : fmtPct(b.fill_pct), { permanent: !route, direction: 'top', offset: [0, -10] })
         .addTo(layer.current);
     }
-    if (points.length && fitted.current !== fitKey) {
-      map.current.fitBounds(points, { padding: [40, 40], maxZoom: 18 });
+    if (fitted.current !== fitKey) {
+      if (fitKey && points.length && !route) map.current.fitBounds(points, { padding: [40, 40], maxZoom: 18 });
+      else if (!fitKey && fitted.current !== null && !route) {
+        map.current.fitBounds(campusExtent, { padding: [18, 18], maxZoom: 18 });
+      }
       fitted.current = fitKey;
     }
   }
 
+  function locate(value: string) {
+    setPlace(value);
+    const building = value ? buildings.current[Number(value)] : null;
+    map.current?.fitBounds(building?.getBounds() ?? campusExtent, {
+      padding: building ? [44, 44] : [18, 18], maxZoom: building ? 20 : 18,
+    });
+  }
+
   // Lớp bọc riêng: đổi className của chính khung bản đồ sẽ xoá mất class của Leaflet
-  return <div className={onPick ? 'picking' : undefined}><div ref={box} className="map" style={{ height }} /></div>;
+  return (
+    <div className={onPick ? 'picking' : undefined}>
+      <div className="campus-controls">
+        <select aria-label="Tìm tòa nhà hoặc địa điểm" value={place} onChange={(event) => locate(event.target.value)} disabled={!ready}>
+          <option value="">Tìm tòa nhà hoặc địa điểm</option>
+          {campusPlaces.map(({ name }, index) => <option key={name} value={index}>{name}</option>)}
+        </select>
+        <button type="button" onClick={() => locate('')} disabled={!ready}>Toàn khuôn viên</button>
+      </div>
+      <div ref={box} className="map" style={{ height }} />
+    </div>
+  );
 }
