@@ -7,7 +7,7 @@ import { api } from './api.ts';
 import { syncCollectionTasks } from './collection-tasks.ts';
 import { startMqtt } from './mqtt.ts';
 import { startSimulator } from './sim.ts';
-import { type Bin, clock, connection, lastSeen, loadLastSeen, openAlert } from './state.ts';
+import { type Bin, clock, connection, ensureHustArea, lastSeen, loadLastSeen, openAlert } from './state.ts';
 import { attachWebSocket, broadcast } from './ws.ts';
 
 for (const key of ['DATABASE_URL', 'MQTT_URL', 'MQTT_USER', 'MQTT_PASSWORD', 'JWT_SECRET', 'ADMIN_EMAIL', 'ADMIN_PASSWORD']) {
@@ -18,6 +18,7 @@ if (process.env.JWT_SECRET!.length < 32 || process.env.JWT_SECRET!.startsWith('D
 }
 
 await initSchema();
+await ensureHustArea();
 const [admin] = await q('SELECT id FROM users WHERE lower(email) = lower($1)', [process.env.ADMIN_EMAIL]);
 if (!admin) {
   await q(`INSERT INTO users (name, email, password_hash, role) VALUES ('Quản trị viên', $1, $2, 'ADMIN')
@@ -34,8 +35,14 @@ await loadLastSeen();
 const app = express();
 app.set('trust proxy', 'loopback'); // web Next.js chuyển tiếp /api từ cùng máy
 const parseJson = express.json({ limit: '20kb' });
+// Các đường tải ảnh tự dùng bộ đọc JSON 4 MB riêng
+const OWN_BODY_PARSER = [
+  /^\/api\/collection-tasks\/[^/]+\/proof\/?$/i,
+  /^\/api\/bins\/[^/]+\/photo\/?$/i,
+  /^\/api\/incidents\/?$/i,
+];
 app.use((req, res, next) => {
-  if (req.method === 'POST' && /^\/api\/collection-tasks\/[^/]+\/proof\/?$/i.test(req.path)) return next();
+  if ((req.method === 'POST' || req.method === 'PUT') && OWN_BODY_PARSER.some((re) => re.test(req.path))) return next();
   parseJson(req, res, next);
 });
 app.use('/api', api);

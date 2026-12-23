@@ -3,7 +3,7 @@ import mqtt from 'mqtt';
 import { z } from 'zod';
 import { q } from './db.ts';
 import { broadcast } from './ws.ts';
-import { classifyDrop } from './analytics.ts';
+import { classifyDrop, COLLECTION_MERGE_MS } from './analytics.ts';
 import {
   type Bin, clock, evaluateAlerts, getBinByCode, lastSeen, lwt, num1, openAlert, recordCollection, resolveAlerts,
 } from './state.ts';
@@ -111,12 +111,18 @@ async function handle(topic: string, text: string) {
   if (!inserted.length) return; // bản tin trùng
 
   if (t.quality === 'OK' && !t.lid_open && t.fill_pct !== null) {
-    const [prev] = await q<{ fill_pct: number }>(
-      `SELECT fill_pct FROM telemetry WHERE bin_id = $1 AND quality = 'OK' AND NOT lid_open AND fill_pct IS NOT NULL
+    const [prev] = await q<{ fill_pct: number; measured_at: Date }>(
+      `SELECT fill_pct, measured_at FROM telemetry WHERE bin_id = $1 AND quality = 'OK' AND NOT lid_open AND fill_pct IS NOT NULL
        AND measured_at < $2 ORDER BY measured_at DESC LIMIT 1`, [bin.id, measuredAt]);
     const kind = prev ? classifyDrop(prev.fill_pct, t.fill_pct, bin.drop_pct, bin.change_pct) : null;
     if (kind === 'COLLECTION') await recordCollection(bin, 'AUTO_DETECT', measuredAt, prev.fill_pct, t.fill_pct);
-    if (kind === 'DROP') {
+    // Mức giảm nhỏ nhưng đã có lượt thu (web, nút, chuyến) ghi nhận giữa hai số đo: giảm do thu gom, không phải bất thường.
+    // Tính lùi thêm một cửa sổ gộp: lượt thu sau bị gộp vào lượt trước nên giữ mốc thời gian của lượt trước.
+    const explained = kind === 'DROP' && (await q(
+      `SELECT 1 FROM collection_events WHERE bin_id = $1 AND collected_at <= $3
+         AND collected_at > $2::timestamptz - make_interval(secs => $4::float8 / 1000) LIMIT 1`,
+      [bin.id, prev.measured_at, measuredAt, COLLECTION_MERGE_MS])).length > 0;
+    if (kind === 'DROP' && !explained) {
       await openAlert(bin, 'DROP', `Lúc ${clock(measuredAt)} mức đầy giảm ${num1(prev.fill_pct)}% → ${num1(t.fill_pct)}% ` +
         `(−${num1(prev.fill_pct - t.fill_pct)}%, khoảng cách ${num1(t.distance_cm ?? 0)} cm), chưa tới ngưỡng thu gom ${num1(bin.drop_pct)}%`);
     }

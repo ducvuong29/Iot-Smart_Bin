@@ -2,19 +2,19 @@
 // Tối ưu tổng quãng đường. OSRM cho bảng quãng đường theo đường thật và hình dạng tuyến; thứ tự do bestOrder tự tính,
 // vì hàm trip của OSRM chỉ tối ưu thời gian và chỉ xấp xỉ khi có nhiều điểm.
 
-const OSRM = () => process.env.OSRM_URL || 'https://router.project-osrm.org';
-export const MAX_STOPS = 98; // máy chủ OSRM nhận tối đa 100 tọa độ, trừ điểm đầu và cuối
-const EXACT_STOPS = 15;      // quy hoạch động: 2^15 × 15 × 15 ≈ 7 triệu phép tính
-const SEARCH_MS = 400;       // shortcut: chặn vòng lặp sự kiện 0,4 s mỗi lần tìm, chuyển sang worker nếu nhiều người dùng cùng lúc
+import type { Router } from './core/route-plan.ts';
+import type { LatLng, Vehicle } from './core/types.ts';
 
-export type Point = { lat: number; lng: number };
+export const MAX_STOPS = 98; // máy chủ OSRM nhận tối đa 100 tọa độ, trừ điểm đầu và cuối
+export const EXACT_STOPS = 15;      // quy hoạch động: 2^15 × 15 × 15 ≈ 7 triệu phép tính
+export const SEARCH_MS = 400; // shortcut: chặn vòng lặp sự kiện 0,4 s mỗi lần tìm, chuyển sang worker nếu nhiều người dùng cùng lúc
 
 // M[i][j]: chi phí đi từ i tới j (không đối xứng vì đường một chiều). Điểm 0 là đầu, điểm cuối cùng là đích.
 // Trả về thứ tự các điểm ở giữa; exact = chắc chắn tối ưu.
-export function bestOrder(M: number[][], exactStops = EXACT_STOPS): { order: number[]; exact: boolean } {
+export function bestOrder(M: number[][], exactStops = EXACT_STOPS, searchMs = SEARCH_MS): { order: number[]; exact: boolean } {
   const stops = M.length - 2;
   if (stops <= 1) return { order: stops === 1 ? [1] : [], exact: true };
-  return stops <= exactStops ? { order: heldKarp(M), exact: true } : { order: localSearch(M), exact: false };
+  return stops <= exactStops ? { order: heldKarp(M), exact: true } : { order: localSearch(M, searchMs), exact: false };
 }
 
 // Quy hoạch động Held–Karp: best[tập đã thăm][điểm đang đứng]
@@ -49,8 +49,8 @@ function heldKarp(M: number[][]): number[] {
 const cost = (M: number[][], p: number[]) => p.reduce((sum, x, i) => (i ? sum + M[p[i - 1]][x] : 0), 0);
 
 // Tìm kiếm cục bộ lặp: bắt đầu từ "điểm gần nhất", cải thiện hết mức, rồi xáo trộn nhẹ và cải thiện lại cho tới hết giờ
-function localSearch(M: number[][]): number[] {
-  const n = M.length, deadline = Date.now() + SEARCH_MS;
+function localSearch(M: number[][], searchMs: number): number[] {
+  const n = M.length, deadline = Date.now() + searchMs;
   const start = [0];
   const left = new Set(Array.from({ length: n - 2 }, (_, i) => i + 1));
   while (left.size) {
@@ -109,27 +109,39 @@ function improve(M: number[][], p: number[], deadline: number): number[] {
   return p;
 }
 
-async function osrm(path: string, points: Point[], options: string): Promise<any> {
-  const coords = points.map((p) => `${p.lng.toFixed(6)},${p.lat.toFixed(6)}`).join(';');
-  const res = await fetch(`${OSRM()}/${path}/v1/driving/${coords}?${options}`, {
-    headers: { 'user-agent': 'waste-collection-route-planner/1.0' }, signal: AbortSignal.timeout(12_000),
-  });
-  const body: any = await res.json();
-  if (body.code !== 'Ok') throw new Error(`OSRM ${path}: ${body.code} ${body.message ?? ''}`);
-  return body;
+// Bộ định tuyến OSRM thật. Mỗi phương tiện có địa chỉ riêng; thiếu địa chỉ thì BÁO LỖI, không bao giờ dùng đường ô tô thay thế.
+// Đoạn "driving" trong URL giữ nguyên cho mọi hồ sơ (osrm-routed bỏ qua; kiểm tra lại với máy chủ thực tế khi cấu hình đi bộ/xe đẩy).
+export function osrmBase(env: Record<string, string | undefined>, profile: Vehicle): string {
+  const url = profile === 'car' ? env.OSRM_URL || 'https://router.project-osrm.org'
+    : (profile === 'walk' ? env.OSRM_FOOT_URL : env.OSRM_CART_URL)?.trim();
+  if (!url) throw new Error(`Phương tiện "${profile}" chưa được cấu hình dịch vụ bản đồ`);
+  return url.replace(/\/+$/, '');
 }
 
-export async function planRoute<T extends Point & { id: number }>(start: Point, end: Point, stops: T[]) {
-  const table = await osrm('table', [start, ...stops, end], 'annotations=distance');
-  const M: (number | null)[][] = table.distances;
-  if (M.some((row) => row.includes(null))) throw new Error('OSRM table: có điểm không tới được bằng đường bộ');
-  const { order, exact } = bestOrder(M as number[][]);
-  const ordered = order.map((i) => stops[i - 1]);
-  // continue_straight=false: cho quay đầu tại thùng, khớp với cách tính của bảng
-  const { routes: [route] } = await osrm('route', [start, ...ordered, end], 'overview=full&geometries=geojson&continue_straight=false');
+export function createOsrmRouter(env: Record<string, string | undefined> = process.env, fetchFn: typeof fetch = fetch): Router {
+  async function call(path: string, points: LatLng[], profile: Vehicle, options: string): Promise<any> {
+    const coords = points.map((p) => `${p.lng.toFixed(6)},${p.lat.toFixed(6)}`).join(';');
+    const res = await fetchFn(`${osrmBase(env, profile)}/${path}/v1/driving/${coords}?${options}`, {
+      headers: { 'user-agent': 'waste-collection-route-planner/1.0' }, signal: AbortSignal.timeout(12_000),
+    });
+    const body: any = await res.json();
+    if (body.code !== 'Ok') throw new Error(`OSRM ${path}: ${body.code} ${body.message ?? ''}`);
+    return body;
+  }
   return {
-    order: ordered.map((s) => s.id), exact, distance_m: route.distance, duration_s: route.duration,
-    legs: route.legs.map((l: any) => ({ distance_m: l.distance, duration_s: l.duration })),
-    path: route.geometry.coordinates.map(([lng, lat]: [number, number]) => [lat, lng]),
+    async table(points, profile) {
+      const t = await call('table', points, profile, 'annotations=distance');
+      if (!Array.isArray(t.distances)) throw new Error('OSRM table: thiếu ma trận quãng đường');
+      return t.distances;
+    },
+    async route(points, profile) {
+      // continue_straight=false: cho quay đầu tại thùng, khớp với cách tính của bảng
+      const { routes: [r] } = await call('route', points, profile, 'overview=full&geometries=geojson&continue_straight=false');
+      return {
+        distance: r.distance, duration: r.duration,
+        legs: r.legs.map((l: any) => ({ distance: l.distance, duration: l.duration })),
+        geometry: r.geometry.coordinates.map(([lng, lat]: [number, number]) => [lat, lng] as [number, number]),
+      };
+    },
   };
 }

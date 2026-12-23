@@ -3,7 +3,7 @@
 Tài liệu này là **nguồn chuẩn** cho mọi quyết định triển khai. Khi code, báo cáo bài 2 và tài liệu này khác nhau, làm theo tài liệu này rồi ghi lại thay đổi ở [mục 12](#12-nhật-ký-quyết-định).
 Cách cài đặt và chạy từng bước nằm ở [README.md](README.md); sơ đồ lắp mạch ở [hardware/wiring.svg](hardware/wiring.svg).
 
-Cập nhật lần cuối: 22/12/2026.
+Cập nhật lần cuối: 23/12/2026.
 
 ---
 
@@ -11,8 +11,10 @@ Cập nhật lần cuối: 22/12/2026.
 
 - **Bài toán:** đo mức đầy thùng rác bằng cảm biến siêu âm, cảnh báo khi sắp đầy/đầy, lưu lịch sử và gợi ý thùng nào cần thu trước (báo cáo bài 2, nhóm 16, mã lớp 172929).
 - **Quy mô mô hình:** 1 thùng thật (ESP32) + nhiều thùng mô phỏng (bộ mô phỏng trong backend, hoặc script Python), trong một mạng LAN Wi-Fi.
-- **Người dùng:** quản trị (ADMIN) quản lý thùng, ngưỡng, tài khoản, xem thống kê; nhân viên thu gom (COLLECTOR) xem thùng cần thu trên điện thoại và xác nhận đã thu.
-- **Ngoài phạm vi** (theo báo cáo): pin dài hạn, mạng truyền xa (LoRa/NB-IoT), phân loại rác, tối ưu lộ trình xe.
+- **Người dùng:** quản trị (ADMIN) quản lý thùng, ngưỡng, tài khoản, nhật ký và thống kê; nhân viên thu gom (COLLECTOR) điều phối, đi chuyến thu gom, xác nhận đã thu; sinh viên (STUDENT) nhận nhiệm vụ thu gom trong HUST, quét QR xem hồ sơ thùng và báo sự cố.
+- **Phạm vi địa lý (23/12/2026):** quản lý trên toàn **Hà Nội**; bản đồ quản lý mở mặc định ở khuôn viên HUST (chỉ là khung nhìn, không phải bộ lọc). Nhiệm vụ của sinh viên, điểm đổ rác và nút "Mô phỏng thùng đầy" vẫn giới hạn trong khuôn viên HUST.
+- **Ngoài phạm vi** (theo báo cáo): pin dài hạn, mạng truyền xa (LoRa/NB-IoT), phân loại rác. Lộ trình xe: đã có gợi ý tuyến và chuyến thu gom (mục 7, 8), chưa tính kẹt xe.
+- **Firmware và hợp đồng MQTT (mục 4, 5) không đổi** trong đợt mở rộng Hà Nội; `git diff -- firmware broker` phải rỗng. Mọi chức năng quản lý, vị trí, sự cố, chuyến, báo cáo không gửi MQTT.
 
 **Hướng đã chốt:** làm **đúng kiến trúc trong báo cáo** (MQTT + Node.js + PostgreSQL + Next.js). Không dùng hướng Flask + SQLite + HTTP trong repo `ducvuong29/Iot-Smart_Bin` của thành viên khác.
 
@@ -35,6 +37,8 @@ Thùng mô phỏng do bộ mô phỏng trong backend gửi qua MQTT bằng tài 
 | Backend | Node.js 26 (chạy thẳng TypeScript), Express 5, mqtt.js 5 (MQTT 5), pg, ws, zod, jsonwebtoken | `backend/` | 4000 (`/api`, `/ws`) |
 | CSDL | PostgreSQL 17 | – | 5432 |
 | Web | Next.js 16 (App Router, toàn bộ trang chạy phía trình duyệt), React 19, Leaflet | `web/` | 3000 |
+
+Cơ sở dữ liệu có thêm bảng cho chuyến, điểm tập kết, sự cố, ảnh thùng (mục 6). Backend thêm thư viện `fflate` (xuất Excel). Dịch vụ ngoài tuỳ chọn, tắt khi bỏ trống biến môi trường: tìm địa chỉ (Nominatim, qua backend), OSRM cho ô tô / đi bộ / xe đẩy.
 
 Web gọi `/api/...` trên chính cổng 3000; Next.js chuyển tiếp sang backend (`BACKEND_URL`, mặc định `http://127.0.0.1:4000`). WebSocket nối thẳng `ws://<máy>:4000/ws`.
 
@@ -144,12 +148,18 @@ Lược đồ trong [backend/src/schema.sql](backend/src/schema.sql), backend t�
 
 | Bảng | Cột chính | Ràng buộc |
 |---|---|---|
-| `areas` | `name, description, center_lat, center_lng` | |
-| `bins` | `code, name, area_id, lat, lng, height_cm, full_dist_cm, warn_pct, full_pct, period_s, sample_s, change_pct, jump_pct, confirm_pct, tolerance_cm, drop_pct, source (REAL/SIMULATED), status (ACTIVE/HIDDEN/DELETED), deleted_at` (cột `image_url` cũ còn nhưng không dùng) | `code` UNIQUE trên mọi thùng, kể cả đã xoá (mã đã xoá không được dùng lại); `height_cm > full_dist_cm + 2`; `warn_pct < full_pct`; API thêm `sample_s ≤ period_s`. Cột tham số đo thêm bằng `ALTER TABLE … ADD COLUMN IF NOT EXISTS` |
-| `users` | `name, email, password_hash (scrypt), role (ADMIN/COLLECTOR)` | `email` UNIQUE |
+| `areas` | `name, description, center_lat, center_lng, zoom` | Có dòng "Đại học Bách khoa Hà Nội" (tự tạo khi khởi động, gán cho thùng chưa có khu vực mà nằm trong khuôn viên) |
+| `bins` | `code, name, area_id, lat, lng, height_cm, full_dist_cm, warn_pct, full_pct, period_s, sample_s, change_pct, jump_pct, confirm_pct, tolerance_cm, drop_pct, source (REAL/SIMULATED), status (ACTIVE/HIDDEN/DELETED), deleted_at` (cột `image_url` cũ còn nhưng không dùng); thông tin quản lý: `address, location_note, location_source (GPS/GEOCODE/MANUAL_PIN), location_accuracy_m, location_updated_at, location_updated_by` | `code` UNIQUE trên mọi thùng, kể cả đã xoá (mã đã xoá không được dùng lại); `height_cm > full_dist_cm + 2`; `warn_pct < full_pct`; API thêm `sample_s ≤ period_s`. Cột tham số đo thêm bằng `ALTER TABLE … ADD COLUMN IF NOT EXISTS` |
+| `users` | `name, email, password_hash (scrypt), role (ADMIN/COLLECTOR/STUDENT)` | `email` UNIQUE |
 | `telemetry` | `bin_id, boot_id, seq, measured_at, received_at, distance_cm, fill_pct, lid_open, rssi, battery_v, quality` | **UNIQUE(bin_id, boot_id, seq)** |
-| `collection_events` | `bin_id, user_id, collected_at, fill_before, fill_after, method (AUTO_DETECT/BUTTON/MANUAL)` | |
+| `collection_events` | `bin_id, user_id, collected_at, fill_before, fill_after, method (AUTO_DETECT/BUTTON/MANUAL)`; ảnh chụp lúc thu: `area_id, area_name, address, lat, lng, source, snapshot_at`; `methods text[]` (mọi phương thức đã gộp vào lượt), `confirmed_by`, `task_id`, `trip_id` | `snapshot_at` NULL = bản ghi cũ (thiếu ảnh chụp). Chỉ mục theo thời gian và (khu vực, thời gian) |
+| `bin_photos` | `bin_id (PK), mime, data (bytea JPEG ≤ 1,5 MB), updated_at, updated_by` | Ảnh nhận diện thùng |
+| `depots` | `name, address, lat, lng, active` | Điểm tập kết của chuyến (khác `collection_drop_point` của nhiệm vụ sinh viên); xoá = `active=false` |
+| `trips`, `trip_stops` | chuyến: `status (PLANNED/IN_PROGRESS/COMPLETED/CANCELLED), mode, vehicle, created_by, assigned_to, start/end, depot_id, plan (jsonb), distance_m, duration_s`; điểm dừng: `seq, bin_id, status (PENDING/DONE/SKIPPED/INCIDENT), reason, done_*, collection_event_id`, bản sao mã/tên/toạ độ thùng | `UNIQUE(trip_id, bin_id)`; bin không tới được không thành điểm dừng (nằm trong `plan.unreachable`) |
+| `incident_reports`, `incident_history` | sự cố: `bin_id, reporter_id, type (FULL/DAMAGED/LID_BROKEN/ODOR/OVERFLOW/OTHER), description, status (NEW/ACKNOWLEDGED/IN_PROGRESS/DONE), assignee_id, photo`; lịch sử: `from_status, to_status, actor_id, note, at` | Tách khỏi `alerts` (cảnh báo cảm biến) |
 | `alerts` | `bin_id, type (WARN/FULL/OFFLINE/SENSOR_FAULT/DROP), detail (số liệu gây cảnh báo), created_at, resolved_at, resolved_by` | Một cảnh báo **đang mở** cho mỗi (thùng, loại) |
+
+Còn `collection_tasks`, `collection_drop_point` (nhiệm vụ sinh viên, giữ nguyên). Ràng buộc mới: `bins_latlng_check` (lat và lng cùng có hoặc cùng trống, `NOT VALID` để không đụng dữ liệu cũ; migration chuẩn hoá nửa cặp toạ độ cũ về NULL trước). Mọi thay đổi là `ALTER ... IF NOT EXISTS` ở cuối `schema.sql`, chạy lại an toàn; bản chạy thử trên PostgreSQL thật xem mục 11.
 
 Khác báo cáo: thêm `bins.period_s` và các tham số đo; không dùng ảnh minh hoạ; ẩn thùng và xoá mềm (giữ lịch sử, khôi phục được).
 
@@ -162,7 +172,7 @@ Khác báo cáo: thêm `bins.period_s` và các tham số đo; không dùng ản
 | Lỗi cảm biến | 3 mẫu gần nhất (nắp đóng) đều SUSPECT → mở; mẫu OK → đóng | `evaluateAlerts` |
 | Mất kết nối | LWT `offline` (≈ 45 s, keepalive 30 s), **hoặc** im lặng quá `2 × period_s − 5 s` (bộ kiểm tra chạy mỗi 5 s). Có tin mới → đóng | `connection`, `index.ts` |
 | Tự phát hiện thu gom | Mẫu OK giảm ≥ `drop_pct` (mặc định 30%) so với mẫu OK trước (theo `measured_at`) | `mqtt.ts` |
-| Giảm bất thường (`DROP`) | Mẫu OK giảm từ `change_pct` (mặc định 5%) tới dưới `drop_pct` so với mẫu OK trước: rác không tự vơi nên mở cảnh báo. Đóng khi bấm "Đã xử lý" hoặc có lần thu gom mới | `mqtt.ts`, `classifyDrop` |
+| Giảm bất thường (`DROP`) | Mẫu OK giảm từ `change_pct` (mặc định 5%) tới dưới `drop_pct` so với mẫu OK trước: rác không tự vơi nên mở cảnh báo. Không mở nếu giữa hai mẫu (hoặc trong 10 phút gộp trước mẫu trước) đã có lượt thu gom được ghi (web, nút, chuyến). Đóng khi bấm "Đã xử lý" hoặc có lần thu gom mới | `mqtt.ts`, `classifyDrop` |
 | Gộp thu gom | Ghi nhận (tự phát hiện / nút / web) trong ±10 phút của một lần đã có → không tạo mới | `recordCollection` |
 | Thu gom xong | Đóng cảnh báo sắp đầy/đầy | `recordCollection` |
 | Tốc độ đầy | Hồi quy tuyến tính trên mẫu OK từ max(lần thu gom gần nhất, 24 giờ trước); cần ≥ 3 điểm trải ≥ 10 phút | `analytics.ts` |
@@ -170,7 +180,18 @@ Khác báo cáo: thêm `bins.period_s` và các tham số đo; không dùng ản
 | Trạng thái thùng | `OFFLINE` > `FULL` > `WARN` > `NORMAL`; chưa có dữ liệu = `UNKNOWN` | `binState` |
 | Thứ tự ưu tiên | FULL → WARN → NORMAL → UNKNOWN → OFFLINE; cùng nhóm: dự kiến đầy sớm hơn, rồi đầy hơn | `priorityOrder` |
 | Gợi ý lộ trình | Chỉ thùng FULL/WARN; đi tới thùng gần nhất kế tiếp (không tối ưu toàn tuyến); thiếu toạ độ xếp cuối | `routeOrder` |
-| Múi giờ thống kê | `TZ_NAME` (mặc định `Asia/Ho_Chi_Minh`) | `api.ts` |
+| Múi giờ thống kê | `TZ_NAME` (mặc định `Asia/Ho_Chi_Minh`) | `api.ts`, `core/period.ts` |
+| Bộ lọc chung | Một bộ lọc cho danh sách, xuất, thống kê, bản đồ nhiệt, tổng quan: khoảng thời gian `[đầu ngày đầu, đầu ngày sau ngày cuối)` theo giờ VN (hôm nay / hôm qua / 7 / 30 ngày / tuỳ chọn ≤ 366 ngày, ngày cuối bao gồm), khu vực (id, `none`, trống = toàn Hà Nội), thùng, người thực hiện (id hoặc `auto`), phương thức, nguồn, **giờ** (0–23, giờ VN). Tổng số trên biểu đồ = tổng danh sách = số dòng xuất | `core/collection-filter.ts`, `period.ts` |
+| Ảnh chụp lúc thu | Mỗi lượt thu lưu khu vực, địa chỉ, toạ độ, nguồn của thùng lúc ghi nhận. Bản ghi cũ (`snapshot_at` NULL) lọc theo khu vực/nguồn **hiện tại** của thùng, gắn nhãn "Bản ghi cũ thiếu dữ liệu" và không vào bản đồ nhiệt (đếm ở `missing_location`) | `state.ts` |
+| Gộp lượt thu | Ngoài quy tắc ±10 phút: `methods` ghi mọi phương thức; người xác nhận tay vào lượt tự phát hiện lưu ở `confirmed_by` (không ghi đè `user_id`); tự phát hiện không gán tên người khi chưa có bằng chứng | `core/collection-merge.ts` |
+| Chờ xác minh | Suy ra, không lưu: `fill_after` trống và chưa có mẫu OK (nắp đóng) sau lúc thu thì "Chờ xác minh" | `core/collection-query.ts` |
+| Dự báo đầy | `buildForecast` trả mã trạng thái và lý do tiếng Việt (`OK, FULL, INSUFFICIENT, STALE, FLAT, AWAITING_READING, NO_DATA`). Chuỗi mẫu chỉ lấy sau lần thu gần nhất, trong 24 giờ. Sau thu gom mà chưa có mẫu mới: `fill_pct = null` (API) và `AWAITING_READING`; trạng thái vẫn tính như 0% | `core/forecast.ts` |
+| Cần thu gom | Trạng thái `FULL` hoặc `WARN`; `OFFLINE` chỉ tính ở "Mất kết nối" | `core/bin-filter.ts` |
+| Quản lý ≠ cấu hình | Sửa tên, khu vực, địa chỉ, ghi chú, vị trí, ảnh **không gửi MQTT** (`PATCH /bins/:id/management`, không import `mqtt.ts`). Cấu hình thiết bị (`PUT /bins/:id/config`, và `PUT /bins/:id` cũ) chỉ gửi bản tin `config` retained khi một trường cấu hình thật sự đổi. Tạo / ẩn / xoá / khôi phục thùng vẫn gửi (vòng đời thiết bị) | `core/bin-service.ts`, `core/bin-config.ts` |
+| Kiểm tra vị trí | Toạ độ hữu hạn, trong miền, khác (0,0); cảnh báo (không chặn, cần `acknowledge_warnings`) khi ngoài khung Hà Nội (lat 20,55–21,40; lng 105,28–106,02) hoặc cách thùng khác ≤ 10 m; lưu vị trí cần `location_confirmed` | `core/location.ts` |
+| Tìm đường | Chế độ `shortest` (mặc định): Held–Karp ≤ 15 điểm (`EXACT`), 16–98 điểm tìm kiếm cục bộ (`HEURISTIC`). `urgent`: thùng đầy lâu nhất trước. `smart`: giảm thời gian chờ có trọng số độ khẩn; **không** là mặc định. Tối đa **98** thùng, hơn thì 400 `TOO_MANY_STOPS` kèm gợi ý chia nhóm. Thùng thiếu toạ độ, không tới được, bị ẩn/xoá nằm trong `unreachable` (không bị bỏ lặng). Phương tiện `car/walk/cart`; phương tiện chưa cấu hình URL báo `VEHICLE_UNAVAILABLE`, không tự chuyển sang ô tô; OSRM lỗi: 502 `ROUTER_UNAVAILABLE`. Nếu một ô ma trận bị thay bằng hình phạt thì không gắn nhãn tối ưu chính xác | `core/route-plan.ts`, `core/route-order.ts`, `route.ts` |
+| Chuyến thu gom | Dừng xong gọi `saveCollection` (áp quy tắc gộp, ảnh chụp, `trip_id`); chặn nếu thùng có nhiệm vụ sinh viên đang mở hoặc không còn ACTIVE; thùng mô phỏng về gần 0% trong tiến trình (không MQTT). Hết điểm PENDING thì chuyến tự `COMPLETED`; "tính lại từ vị trí mới" giữ các điểm đã xong/bỏ qua/sự cố | `core/trip-flow.ts`, `routes/trips.ts` |
+| Sự cố | Chuỗi một chiều `NEW → ACKNOWLEDGED → IN_PROGRESS → DONE`, không lùi, không nhảy; người nhận xử lý (hoặc ADMIN) mới chuyển tiếp. Sinh viên và nhân viên báo được cho **mọi thùng ACTIVE** (qua QR/hồ sơ); sinh viên chỉ xem sự cố của mình | `core/incident-flow.ts` |
 
 Mọi hằng số nghiệp vụ nằm ở đầu `backend/src/analytics.ts` và đầu firmware; đổi ở đó, không rải số trong code.
 
@@ -178,41 +199,68 @@ Mọi hằng số nghiệp vụ nằm ở đầu `backend/src/analytics.ts` và 
 
 Đăng nhập trả JWT (HS256, hạn 12 giờ), gửi bằng `Authorization: Bearer <token>`. Sai mật khẩu quá 10 lần / 15 phút / IP → 429.
 
+Vai trò: A = ADMIN, C = COLLECTOR, S = STUDENT. Thứ tự gắn trong `api.ts`: `/auth/login` → `requireAuth()` → `/me`, `/collection-tasks`, `/lookup`, `/student`, `/incidents` (dành cho cả sinh viên, phân quyền trong từng router) → **cổng `requireAuth('ADMIN','COLLECTOR')`** → mọi đường còn lại. Sinh viên không tới được các đường sau cổng (403).
+
 | Phương thức, đường dẫn | Quyền | Việc |
 |---|---|---|
 | `POST /auth/login` | – | `{email, password}` → `{token, user}` |
 | `GET /me` | đăng nhập | Người dùng hiện tại |
-| `GET /bins` (`?all=1` gồm thùng ẩn, chỉ ADMIN) | đăng nhập | Tổng hợp trạng thái mọi thùng |
-| `GET /bins/:id` | đăng nhập | Tổng hợp một thùng |
-| `GET /bins/:id/history?hours=24` (1–720) | đăng nhập | Mẫu đo + lần thu gom |
-| `POST /bins`, `PUT /bins/:id` | ADMIN | Tạo / sửa (không đổi được `code`); đẩy lại `config` retained |
+| `GET /bins` (`?all=1` gồm thùng ẩn, chỉ ADMIN; `area`=id hoặc `none`, `source`=`real/sim/both` mặc định `both`, `state`, `missing_location=1`) | A, C | Tổng hợp trạng thái thùng, kèm `forecast`, `has_photo`, `full_since`, vị trí; không lọc theo khuôn viên |
+| `GET /bins/:id` | A, C | Tổng hợp một thùng |
+| `GET /bins/:id/history?hours=24` (1–720) | A, C | Mẫu đo + lần thu gom (cùng dạng `CollectionRow`: người thực hiện, phương thức, chờ xác minh) |
+| `POST /bins` | ADMIN | Tạo (thêm `address, location_note, location_source, location_accuracy_m`); kiểm tra vị trí như `PATCH management` (400 thiếu xác nhận, 409 cảnh báo); gửi `config` retained cho thùng mới |
+| `PATCH /bins/:id/management` | ADMIN | Chỉ `name, area_id/area_name, address, location_note, lat/lng + location_confirmed, location_source, location_accuracy_m, acknowledge_warnings`; schema chặt (khoá lạ như `warn_pct` → 400); **không gửi MQTT** |
+| `PUT /bins/:id/config` | ADMIN | Cấu hình thiết bị (`height_cm … drop_pct`, `source`, `status`); gửi `config` retained **một lần và chỉ khi có trường cấu hình đổi** |
+| `PUT /bins/:id` (cũ) | ADMIN | Như trước nhưng tách phần quản lý/cấu hình; chỉ gửi MQTT khi cấu hình đổi |
+| `PUT /bins/:id/photo`, `DELETE`, `GET /bins/:id/photo` | A; A, C | Ảnh thùng (JPEG ≤ 1,5 MB). `GET` có `Cache-Control: private, max-age=60` |
 | `POST /bins/:id/visibility` `{hidden}` | ADMIN | Ẩn / hiện lại thùng (ẩn: không lên dashboard, bỏ qua dữ liệu) |
 | `DELETE /bins/:id` | ADMIN | Xoá mềm: `status = DELETED`, đóng cảnh báo đang mở, xoá cấu hình retained; biến mất khỏi mọi trang, thống kê, CSV |
 | `GET /bins/deleted` | ADMIN | Danh sách thùng đã xoá |
 | `POST /bins/:id/restore` | ADMIN | Khôi phục thùng đã xoá về `ACTIVE`, giữ nguyên mã (mã không thể bị thùng khác chiếm vì luôn duy nhất) |
-| `POST /bins/:id/collections` | đăng nhập | Xác nhận thu gom (MANUAL); thùng mô phỏng về gần 0% (`simCollected`, và `cmd: collected` cho script Python) |
+| `POST /bins/:id/collections` | A, C | Xác nhận thu gom (MANUAL); thùng mô phỏng về gần 0% (`simCollected`, và `cmd: collected` cho script Python) |
 | `POST /bins/:id/command` | ADMIN | `{cmd: "ping"}` hoặc `{cmd: "calibrate", target}`; phản hồi về qua WebSocket |
-| `GET /priority?lat=&lng=` | đăng nhập | `{items: danh sách ưu tiên, route: thứ tự đi}` |
-| `POST /route` `{start, end, bin_ids}` | đăng nhập | Tìm đường tối ưu qua tối đa 98 thùng (`route.ts`). Trả `order, legs, distance_m, duration_s, path, exact`. 502 nếu OSRM không phản hồi |
-| `GET /areas`; `POST /areas`, `PUT /areas/:id` | đăng nhập; ADMIN | Khu vực |
-| `GET /alerts` (`?status=all`); `POST /alerts/:id/resolve` | đăng nhập | Cảnh báo |
-| `GET /stats` | đăng nhập | Theo khu vực, thu gom/ngày, mức đầy và thu gom theo giờ (7 ngày) |
+| `GET /priority?lat=&lng=&area=&source=&state=` | A, C | `{items, route}`; không còn lọc theo khuôn viên, thùng thiếu toạ độ vẫn nằm trong `items` |
+| `GET /route/capabilities` | A, C | `{vehicles (kèm available/lý do), modes, max_stops: 98, exact_stops: 15}` |
+| `POST /route` `{start, end, bin_ids, mode?, vehicle?, compare?}` | A, C | Mặc định `shortest`, `car`. Trả `order, legs, distance_m, duration_s, path, optimality (EXACT/HEURISTIC/NOT_OPTIMIZED), exact, vehicle_label, unreachable[], warnings[], compare[]` (`compare:true` so cả 3 chế độ trên cùng ma trận). Lỗi: 400 `NO_STOPS/TOO_MANY_STOPS (suggested_chunks)/VEHICLE_UNAVAILABLE/BAD_INPUT`, 502 `ROUTER_UNAVAILABLE` (`retryable`) |
+| `POST /trips`; `GET /trips` (`status, mine`), `GET /trips/:id`; `POST /trips/:id/start`, `/cancel`, `/recompute {from}`; `PATCH /trips/:id {assigned_to}` (A); `POST /trips/:id/stops/:stopId/complete`, `/skip`, `/incident` | A, C | Chuyến thu gom. C thấy chuyến của mình hoặc do mình tạo. Bỏ qua / sự cố bắt buộc có lý do (1–300 ký tự). Hoàn tất điểm dừng ghi lượt thu (`method MANUAL`, `trip_id`) |
+| `GET /depots`; `POST/PUT/DELETE /depots` | A, C; A | Điểm tập kết (xoá mềm `active=false`) |
+| `GET /geocode/search?q=`, `GET /geocode/reverse?lat=&lng=` | A, C | Luôn trả 200 `{available, results[], error}`. `available:false` khi `GEOCODER_URL` trống, hết 6 s, upstream lỗi; giao diện chuyển sang nhập tay và ghim tay |
+| `GET /overview?area=&source=` | A, C | Chỉ số tổng: số thùng, cần thu gom, mất kết nối, cảnh báo/sự cố đang mở, thu hôm nay (lượt và thùng), thiếu vị trí; `by_source` khi `source=both` |
+| `GET /collections`, `/collections/:id` | ADMIN | Nhật ký thu gom phân trang (`page`, `page_size` 1–200, mặc định 25), cùng bộ lọc chung |
+| `GET /collections/export?format=csv\|xlsx\|json` | ADMIN | Cùng bộ lọc, không phân trang, tối đa `EXPORT_MAX_ROWS` (header `X-Total-Rows`, `X-Truncated: 1`). CSV: BOM UTF-8, CRLF, chặn công thức (`= + - @`). XLSX: trang "Nhật ký" + "Bộ lọc". `json` cho trang in |
+| `GET /stats/summary`, `GET /stats/heatmap` | ADMIN | Thống kê theo bộ lọc chung (theo ngày/giờ/khu vực, mức trước thu, khoảng cách giữa hai lượt, thời gian phản ứng, so kỳ trước; chỉ số "tại thời điểm xem": trực tuyến, phân bố trạng thái, top 10 đầy nhanh) và bản đồ nhiệt "lượt thu gom" (chỉ bản ghi có ảnh chụp vị trí) |
+| `GET /lookup/bins/by-code/:code` (+ `/photo`) | A, C, S | Hồ sơ công khai của thùng cho trang QR; sinh viên chỉ thùng ACTIVE |
+| `GET /student/nearest-bins?lat=&lng=&limit=5` | S, A, C | Thùng ACTIVE còn chỗ (NORMAL/WARN) gần nhất, kèm khoảng cách và nguồn |
+| `POST /incidents` `{bin_id, type, description?, photo?}`; `GET /incidents` (`status, bin, mine`), `GET /incidents/:id`, `/photo`; `POST /incidents/:id/status {to, note?, assignee_id?}` | S, A, C | Báo và theo dõi sự cố. Sinh viên chỉ thấy sự cố của mình; chuyển trạng thái chỉ A, C (409 nếu sai thứ tự). Ảnh `no-store`, chỉ người báo / A / C |
+| `GET /areas`; `POST /areas`, `PUT /areas/:id` | A, C; ADMIN | Khu vực (có `bin_count`, `zoom`) |
+| `GET /alerts` (`?status=all`, `area`, `source`); `POST /alerts/:id/resolve` | A, C | Cảnh báo cảm biến; không truyền `area/source` thì không lọc |
+| `GET /stats` (cũ) | A, C | Theo khu vực, thu gom/ngày, mức đầy và thu gom theo giờ (7 ngày) |
 | `GET /export/telemetry.csv?from=&to=&bin=` | ADMIN | CSV (mặc định 7 ngày, tối đa 200 000 dòng) |
 | `GET /users`, `POST /users` | ADMIN | Tài khoản (mật khẩu ≥ 8 ký tự) |
 
-**WebSocket `/ws`** chỉ phát thông báo, không có dữ liệu nhạy cảm nên không xác thực: `{type: "changed", bin_id}`, `{type: "alert", alert}`, `{type: "reply", bin_id, data}`. Web nhận thông báo rồi tự gọi lại REST.
+**WebSocket `/ws`** chỉ phát thông báo, không có dữ liệu nhạy cảm nên không xác thực: `{type: "changed", bin_id}`, `{type: "alert", alert}`, `{type: "reply", bin_id, data}`, `{type: "incident_changed", id}`, `{type: "trip_changed", id}`. Web nhận thông báo rồi tự gọi lại REST.
 
 ## 9. Giao diện web
 
+Giao diện sáng, thanh điều hướng trái xanh lục đậm (trên điện thoại là ngăn kéo); trạng thái thùng luôn có biểu tượng và chữ, không chỉ màu (`▲ Đầy`, `◆ Sắp đầy`, `● Bình thường`, `? Chưa có dữ liệu`, `✕ Mất kết nối`). Các trang quản lý dùng chung **thanh lọc** khu vực (mặc định "Toàn Hà Nội" + "Chưa gán khu vực") và nguồn (Thật / Mô phỏng / Cả hai, mặc định **Thật**, lưu trong `sessionStorage`); thùng mô phỏng luôn có nhãn "Mô phỏng". Nút "Bách khoa", "Toàn Hà Nội", "Vị trí của tôi" trên bản đồ chỉ đổi khung nhìn, không đổi bộ lọc.
+
 | Trang | Ai dùng | Nội dung |
 |---|---|---|
-| `/login` | mọi người | Đăng nhập; ADMIN vào `/`, COLLECTOR vào `/collector` |
-| `/` | ADMIN | Chỉ số tổng (đang theo dõi, bình thường, đầy, sắp đầy, mất kết nối, số cảnh báo mở), bản đồ (OpenStreetMap, cần Internet cho nền), "Danh sách thu gom" và "Theo khu vực" có thanh cuộn riêng và bấm tiêu đề cột để sắp tăng/giảm, thống kê, xuất CSV; cuối trang mục "Bất thường" (cảm biến nghi ngờ, giảm bất thường, mất kết nối) kèm nguyên nhân và số liệu đo (`alerts.detail`), có nút "Đã xử lý"; Danh sách thu gom có cột "Lần thu gần nhất" (bao lâu trước, thu bao nhiêu %) |
-| `/bins/[id]` | đăng nhập | Vị trí, mức đầy, tốc độ, dự kiến đầy, lần thu gom gần nhất, biểu đồ 6 giờ / 24 giờ / 7 ngày, nút xác nhận thu gom |
-| `/collector` | ADMIN và COLLECTOR | Bản đồ màu theo trạng thái; danh sách mọi thùng không ẩn, lọc theo khu vực (bản đồ cũng chỉ hiện và căn theo khu vực đang lọc), sắp theo ưu tiên hoặc mức đầy tăng/giảm, 10 thùng mỗi trang. Nút "Tìm đường tối ưu": chọn điểm đầu/cuối (thùng hoặc bấm bản đồ), tối ưu tổng quãng đường; tuyến tô màu trên đường, thùng đánh số thứ tự. Xác nhận đã thu ở trang chi tiết thùng |
-| `/admin` | ADMIN | Một form thùng chia 3 nhóm (thông tin thùng, hiệu chuẩn và ngưỡng, thông số đo và gửi); khu vực chọn hoặc gõ tên mới ngay trong form (`area_name`, tự tạo nếu chưa có, không phân biệt hoa thường); ẩn/hiện lại/xoá mềm/khôi phục thùng; tài khoản; ping và hiệu chuẩn thùng thật |
+| `/login` | mọi người | Đăng nhập; giữ đường dẫn `next` (chỉ đường dẫn nội bộ); ADMIN vào `/`, COLLECTOR `/collector`, STUDENT `/tasks` |
+| `/` Tổng quan | ADMIN | Thẻ chỉ số từ `/overview` ("Cần thu gom" bấm để lọc), "Cập nhật lúc", bản đồ + danh sách dùng chung dữ liệu (`BinExplorer`): tìm theo mã/tên/địa chỉ/ghi chú/khu vực (không giới hạn theo khung nhìn, không phân biệt dấu), gom cụm, danh sách "Thiếu vị trí" |
+| `/collector` Điều phối | ADMIN, COLLECTOR | Chọn thùng (tối đa 98) trên bản đồ/danh sách, chế độ tuyến (Ngắn nhất mặc định, Khẩn cấp, Thông minh), phương tiện (ô tô, đi bộ, xe đẩy; cái chưa bật báo không khả dụng), điểm xuất phát (GPS hoặc nhập tay), điểm kết thúc (điểm tập kết hoặc tuỳ chọn), kết quả thứ tự/chặng/quãng đường/thời gian, thùng không tới được, so sánh 3 chế độ, tạo chuyến |
+| `/trips`, `/trips/[id]` | ADMIN, COLLECTOR | Danh sách và chi tiết chuyến: bắt đầu, xác nhận điểm dừng (tay hoặc QR), bỏ qua / sự cố kèm lý do, tính lại từ vị trí mới, huỷ |
+| `/bins/[id]` | ADMIN, COLLECTOR | Hồ sơ thùng: ảnh, địa chỉ + ghi chú, bản đồ nhỏ, mã QR in được, mức đầy, dự báo (kèm lý do), biểu đồ 6 giờ / 24 giờ / 7 ngày, lượt thu gom (người thực hiện, chờ xác minh), cảnh báo/sự cố, báo sự cố, xác nhận thu gom |
+| `/b/[code]` | mọi vai trò | Đích của mã QR (`/b/{mã}`, mã không đổi nên đổi tên không hỏng QR). ADMIN/COLLECTOR được chuyển tới `/bins/[id]`; STUDENT thấy hồ sơ công khai và form báo sự cố; nếu có chuyến đang chạy chứa thùng thì có nút "Xác nhận điểm này". Chưa đăng nhập thì quay lại đây sau khi đăng nhập |
+| `/alerts` | ADMIN, COLLECTOR | Tab "Cảm biến" (theo thanh lọc) và "Phản ánh" (sự cố: luồng trạng thái, người xử lý, lịch sử, ảnh) |
+| `/tasks` | STUDENT, COLLECTOR, ADMIN | Nhiệm vụ thu gom (như trước, vẫn giới hạn HUST, bản đồ khoá khuôn viên), thêm "Thùng gần nhất còn chỗ" và "Báo sự cố" |
+| `/history`, `/history/print` | ADMIN | Nhật ký thu gom: lọc (khoảng thời gian, khu vực, thùng, người thực hiện, phương thức, nguồn, giờ), phân trang, chi tiết, xuất CSV / Excel; "In / Lưu PDF" mở trang in (dùng `window.print()`, tối đa 5 000 dòng, có thông báo khi bị cắt) |
+| `/reports` | ADMIN | Thống kê và bản đồ nhiệt; bấm cột theo ngày hoặc giờ để mở `/history` đúng bộ lọc (kể cả `hour`); so với kỳ trước; chỉ số "tại thời điểm xem" có nhãn riêng |
+| `/admin` | ADMIN | Form **thông tin quản lý** (tên, khu vực, địa chỉ, ghi chú, ảnh, vị trí qua `LocationPicker`: dùng vị trí hiện tại, tìm địa chỉ, kéo ghim, xác nhận) tách khỏi nhóm **cấu hình thiết bị** (hiệu chuẩn, ngưỡng, thông số đo; lưu qua `PUT /bins/:id/config`); khu vực (có mức thu phóng), điểm tập kết, thùng ẩn/xoá/khôi phục, tài khoản, ping và hiệu chuẩn thùng thật, "Mô phỏng thùng đầy" (chỉ thùng trong HUST) |
 
-Token lưu trong `localStorage`. Trang tự làm mới khi có WebSocket, dự phòng 30 s/lần.
+Phân quyền ở `Shell.tsx`: STUDENT chỉ `/tasks` và `/b/*`; COLLECTOR không vào `/`, `/admin`, `/history`, `/reports`. Token lưu trong `localStorage`. Trang tự làm mới khi có WebSocket, dự phòng 30 s/lần (nhật ký chỉ tải theo chu kỳ, trang in chỉ tải một lần). Các nhãn thời gian hiển thị theo `Asia/Ho_Chi_Minh`.
+
+**Phía điện thoại cần HTTPS:** nút "Dùng vị trí hiện tại" và "Vị trí của tôi" dùng GPS của trình duyệt, chỉ hoạt động trên HTTPS hoặc `localhost`; trên HTTP thường sẽ hiện thông báo và quay về nhập tay. Cách bật: README mục 3.8.
 
 ## 10. Cấu hình và vận hành
 
@@ -224,9 +272,14 @@ Token lưu trong `localStorage`. Trang tự làm mới khi có WebSocket, dự p
 | `JWT_SECRET` | Chuỗi ngẫu nhiên ≥ 32 ký tự (backend từ chối khởi động nếu thiếu) |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Tài khoản quản trị tạo khi bảng `users` còn trống |
 | `TZ_NAME` | Múi giờ thống kê |
-| `OSRM_URL` | Máy chủ tìm đường; trống thì dùng `https://router.project-osrm.org` (máy chủ thử nghiệm công khai, tọa độ thùng được gửi tới đó) |
+| `OSRM_URL` | Máy chủ tìm đường ô tô; trống thì dùng `https://router.project-osrm.org` (máy chủ thử nghiệm công khai, tọa độ thùng được gửi tới đó) |
+| `OSRM_FOOT_URL`, `OSRM_CART_URL` | Máy chủ OSRM cho đi bộ / xe đẩy. Trống = phương tiện đó **không khả dụng** (không tự dùng đường ô tô). Chỉ cấu hình bằng biến môi trường, không có màn hình sửa |
+| `GEOCODER_URL` | Địa chỉ gốc dịch vụ tìm địa chỉ tương thích Nominatim; **trống = tắt** (mặc định). Backend gọi hộ, trình duyệt không gọi trực tiếp |
+| `GEOCODER_USER_AGENT` | Giá trị `User-Agent` khi gọi (mặc định `smart-bin-ha-noi/1.0`); đặt tên chung, không ghi email/tên người |
+| `GEOCODER_MIN_INTERVAL_MS` | Khoảng cách tối thiểu giữa hai lần gọi (mặc định 1100, tối thiểu 1000); có bộ nhớ đệm 200 mục / 10 phút. Giao diện tìm khi bấm Enter/nút, không tìm theo từng phím |
+| `EXPORT_MAX_ROWS` | Số dòng tối đa mỗi lần xuất nhật ký (mặc định 200 000) |
 
-Web: `BACKEND_URL` (chuyển tiếp `/api`), `NEXT_PUBLIC_BACKEND_PORT` (cổng WebSocket, áp dụng lúc build).
+Web: `BACKEND_URL` (chuyển tiếp `/api`), `NEXT_PUBLIC_BACKEND_PORT` (cổng WebSocket, áp dụng lúc build). Trang HTTPS tự dùng `wss://<máy>:<cổng>/ws`; backend không có TLS nên cần proxy TLS cho cả cổng này, nếu không web vẫn chạy nhờ làm mới 30 s.
 
 **Thứ tự chạy:** PostgreSQL → `broker/start.ps1` → `backend: npm start` → `web: npm start` → nạp/cắm ESP32. Thùng mô phỏng chạy cùng backend (`SIMULATOR=off` để tắt). Lệnh bật/tắt từng phần: `danh-sach-cu-phap.md`.
 **Thêm một thùng:** (1) `broker/add-user.ps1 <code> <mk>` rồi khởi động lại broker; (2) khai báo thùng trên `/admin` với đúng `code`; (3) thùng thật: nhập `code` và mật khẩu ở trang cài đặt Wi-Fi; thùng mô phỏng: chỉ cần khai báo trên `/admin` với nguồn **Mô phỏng**, backend tự sinh dữ liệu (không cần tài khoản MQTT).
@@ -241,6 +294,7 @@ Web: `BACKEND_URL` (chuyển tiếp `/api`), `NEXT_PUBLIC_BACKEND_PORT` (cổng 
 | Firmware | Biên dịch (86% flash, 16% RAM). **Đã nạp lên ESP32 thật trên breadboard (22/12/2026):** trang cài đặt Wi-Fi, kết nối Wi-Fi 2.4 GHz + MQTT, gửi dữ liệu vào PostgreSQL, reed switch (nắp mở → `q=2`), HC-SR04 đo được. **Gắn lên thùng thật (23/12/2026):** hiệu chuẩn 31,3 / 5 cm, ngưỡng 30 / 70%, nút "đã thu" ghi nhận BUTTON, LED xanh và đỏ sáng đúng ; firmware đọc tham số đo từ server đã nạp lên ESP32 và nhận cấu hình đúng | LED vàng chưa sáng (lỗi dây hoặc LED); chưa đo sai số N1 |
 | Backend | `npm test` 9/9 (phân tích, phân loại giảm, bộ mô phỏng); chạy thử với Mosquitto 2.1.4 + PGlite: chống trùng, ACL, cảnh báo, tự phát hiện + gộp thu gom, ping/hiệu chuẩn, phân quyền, CSV. **PostgreSQL 17.12 thật (23/12/2026):** BIN-01 + 25 thùng mô phỏng chạy liên tục; ẩn/hiện lại/xoá mềm/khôi phục, mã không trùng, khu vực gõ tên, cảnh báo giảm bất thường kèm số liệu đạt | Số liệu chi tiết cho cảm biến bất thường và mất kết nối chưa gặp trường hợp thật |
 | Web | `next build` thành công; xem trực tiếp: Tổng quan (sắp xếp cột, lần thu gần nhất, mục Bất thường), Thu gom (lọc khu vực, bản đồ theo lọc, sắp mức đầy, phân trang), Quản trị (form 3 nhóm, xoá mềm/khôi phục) | Trên điện thoại thật |
+| Hà Nội (23/12/2026) | Mã mới đều có kiểm thử đơn vị không cần CSDL/mạng (`backend/test/*.test.ts`: kỳ báo cáo và ranh giới nửa đêm, bộ lọc ↔ oracle, gộp thu gom, dự báo, tách quản lý/cấu hình kể cả kiểm tra nguồn không import MQTT, vị trí, geocoder với đồng hồ giả, xuất CSV/XLSX, thống kê, thứ tự tuyến và kế hoạch tuyến, chuyến, sự cố, thư viện web). Firmware và broker không đổi | Chưa chạy trên PostgreSQL thật: khởi động `schema.sql` hai lần trên bản sao dữ liệu, truy vấn SQL của nhật ký/thống kê. Chưa mở file XLSX trong Excel/LibreOffice. Chưa thử geocoder và OSRM đi bộ/xe đẩy ngoài thực địa. Chưa thử GPS trên điện thoại qua HTTPS |
 | Hệ thống | N5: 26 thùng (1 thật + 25 mô phỏng) chạy đồng thời | N2 (độ trễ p95), N3 (mất Wi-Fi 5 phút), N6 (168 giờ) |
 
 ## 12. Nhật ký quyết định
@@ -272,6 +326,25 @@ Web: `BACKEND_URL` (chuyển tiếp `/api`), `NEXT_PUBLIC_BACKEND_PORT` (cổng 
 | 23/12/2026 | Thêm cảnh báo `DROP` (giảm 5–30%), mục "Bất thường" cuối Tổng quan, bản đồ trang Thu gom theo bộ lọc. Mô phỏng thêm thu gom khi sắp đầy và đôi khi giảm 8–23% | Người dùng: giảm ≥ 30% là thu gom, giảm ít hơn là cảnh báo |
 | 23/12/2026 | Cột `alerts.detail`: giảm bất thường ghi mức trước → sau, mức giảm, khoảng cách; cảm biến nghi ngờ ghi 3 số đo; mất kết nối ghi giờ tin cuối hoặc LWT. API `/bins` trả `last_collected_pct` (mức trước thu − mức sau thu, thiếu mức sau thì lấy mẫu OK đầu tiên sau lúc thu). Mô phỏng khởi động lại sau một lần thu chưa kịp đo thì bắt đầu từ gần 0% | Người dùng muốn rõ nguyên nhân bất thường và lượng rác mỗi lần thu |
 | 23/12/2026 | Tìm đường tối ưu: OSRM cho bảng quãng đường và hình tuyến; thứ tự tự tính bằng quy hoạch động Held–Karp (≤ 15 thùng, chắc chắn tối ưu) hoặc tìm kiếm cục bộ lặp 0,4 s (nhiều hơn). Không tính kẹt xe | Người dùng chọn hướng mã nguồn mở, không phụ thuộc API trả phí. Đối chiếu bộ giải chính xác HiGHS trên 25 thùng: trùng lời giải tối ưu. Chỉ tối ưu quãng đường: khi chưa có dữ liệu kẹt xe, tối ưu thời gian chênh trung bình chưa tới 1% |
+| 23/12/2026 | **Phạm vi Hà Nội:** bản đồ quản lý không còn khoá/che khuôn viên HUST; `/priority`, `/route`, Tổng quan không lọc theo khuôn viên. "Bách khoa" chỉ là khung nhìn, mở mặc định ở HUST. Nhiệm vụ sinh viên, điểm đổ rác, nút "Mô phỏng thùng đầy" và bộ mô phỏng tự thu gom vẫn theo khuôn viên (`CampusMap`, `collection-tasks.ts`, `sim.ts` giữ nguyên) | Đặc tả Smart Bin Hà Nội; quản lý toàn thành phố nhưng quy tắc sinh viên không đổi |
+| 23/12/2026 | Bộ lọc mặc định phiên mới: **Toàn Hà Nội + nguồn Thật** (khung nhìn mặc định vẫn là HUST). Hệ quả: 10 thùng demo và 25 thùng mô phỏng chỉ hiện khi bật "Mô phỏng/Cả hai". API không truyền `source` thì là `both` (tương thích trang cũ); nhật ký, thống kê mặc định `real` | Quyết định mới nhất trong đặc tả thay ghi chú cũ (HUST); không đổi nhãn thùng demo thành thùng thật |
+| 23/12/2026 | Thêm dòng khu vực **"Đại học Bách khoa Hà Nội"** (khởi động tự tạo, chỉ gán cho thùng CHƯA có khu vực và nằm trong khuôn viên; không ghi đè khu vực đã đặt). Bộ lọc khu vực là dòng thật trong `areas` + "Chưa gán khu vực", không có đa giác ảo, không PostGIS | Lọc "HUST" cần mô hình dữ liệu; thùng demo nằm ở khu vực khác nên không tự vào đây |
+| 23/12/2026 | Tách **quản lý** khỏi **cấu hình**: `PATCH /bins/:id/management` không gọi MQTT; `PUT /bins/:id/config` và `PUT /bins/:id` cũ chỉ gửi `config` retained khi trường cấu hình đổi. Tạo/ẩn/xoá/khôi phục thùng vẫn gửi (vòng đời thiết bị) | Sửa tên/địa chỉ/vị trí không được động tới ESP32. Firmware và hợp đồng MQTT không đổi |
+| 23/12/2026 | Tìm địa chỉ: Nominatim (tương thích) **gọi qua backend**, tắt khi `GEOCODER_URL` trống (mặc định); hàng đợi ≥ 1,1 s, bộ nhớ đệm, `User-Agent` chung cấu hình được, tìm khi bấm nút (không theo phím). Mọi lỗi trả `available:false` và form chuyển sang nhập/ghim tay | Máy chủ Nominatim công cộng cấm tự điền và cần giới hạn tần suất; chưa chọn dịch vụ chính thức nên phải thử thực địa trước khi bật |
+| 23/12/2026 | Đi bộ / xe đẩy chỉ cấu hình bằng `OSRM_FOOT_URL` / `OSRM_CART_URL`; thiếu thì `VEHICLE_UNAVAILABLE`, không tự chuyển sang ô tô, nhãn phương tiện lấy từ yêu cầu. Mặc định tắt | OSRM công khai chỉ có ô tô; đường đi bộ/xe đẩy trong khuôn viên cần thử thực địa. Phần "thử đi bộ/xe đẩy" của nghiệm thu chưa làm được |
+| 23/12/2026 | Chế độ tuyến **Ngắn nhất là mặc định**; "Thông minh" (tối thiểu hoá thời gian chờ có trọng số độ khẩn + 0,25 × quãng đường) không là mặc định. `compare:true` so cả 3 chế độ trên cùng ma trận để người dùng quyết. Giới hạn 98 thùng/tuyến, quá thì gợi ý chia nhóm; thùng không tới được được liệt kê, không bỏ lặng. Bỏ biến `ROUTE_MAX_SNAP_M` (chưa cài kiểm tra cách đường xa) | Đặc tả không có tiêu chí cho "thông minh"; đổi mặc định là quyết định của chủ dự án sau khi so sánh. OSRM bắt điểm vào đường gần nhất, không cảnh báo điểm nằm ngoài đường |
+| 23/12/2026 | Xuất Excel bằng `fflate` + SpreadsheetML tự viết (thêm một thư viện nhỏ, không phụ thuộc phụ). PDF = trang in `/history/print` + `window.print()` ("Lưu thành PDF" của trình duyệt), tối đa 5 000 dòng | `exceljs` nặng (~25 MB, nhiều phụ thuộc); thư viện PDF phía server cần phông tiếng Việt hoặc Chromium. Dùng cùng điểm cuối `format=json` nên cùng tập dòng |
+| 23/12/2026 | Mã QR chứa `{origin}/b/{mã}` (mã không đổi, QR không cấp quyền; vẫn cần đăng nhập). Không giải mã bằng camera trong web, dùng ứng dụng camera của điện thoại. Sinh viên xem hồ sơ công khai (chỉ đọc) và báo sự cố cho **mọi thùng ACTIVE**; nhiệm vụ và điểm đổ rác của sinh viên vẫn chỉ trong HUST | Tránh khác biệt hỗ trợ BarcodeDetector trên iOS. Quy tắc trước đó "sinh viên chỉ HUST" vẫn giữ cho nhiệm vụ |
+| 23/12/2026 | Nhật ký thu gom, thống kê, bản đồ nhiệt, xuất: **chỉ ADMIN**; COLLECTOR có chuyến của mình và xác nhận thu như cũ | Đặc tả ghi "người quản lý"; chưa có yêu cầu cho nhân viên xem nhật ký |
+| 23/12/2026 | Lượt thu lưu **ảnh chụp** khu vực/địa chỉ/toạ độ/nguồn lúc thu; bản ghi cũ dùng khu vực/nguồn hiện tại của thùng, gắn nhãn thiếu dữ liệu, không vào bản đồ nhiệt (đếm ở `missing_location`) | Đổi khu vực của thùng không được viết lại lịch sử; không ghi lại dữ liệu cũ |
+| 23/12/2026 | "Chờ xác minh" là giá trị suy ra (chưa có mẫu OK, nắp đóng sau lúc thu và `fill_after` trống), không ghi vào luồng MQTT. Sau thu gom chưa có mẫu mới: `fill_pct = null` thay vì 0% tạm. Người xác nhận tay vào lượt tự phát hiện lưu `confirmed_by`; tự phát hiện không gán tên | Không hiển thị số 0% tạm như số đo thật; không bịa người thực hiện |
+| 23/12/2026 | Thêm bộ lọc **giờ** (0–23, giờ VN) cho nhật ký/xuất/thống kê; bấm cột giờ ở Thống kê mở nhật ký đúng giờ đó. Khoảng thời gian `[đầu ngày, đầu ngày sau)` theo `TZ_NAME`; ngày cuối của tuỳ chọn bao gồm | Tổng trên biểu đồ phải bằng tổng danh sách và số dòng xuất (một bộ dựng WHERE dùng chung) |
+| 23/12/2026 | Bảng mới `depots, trips, trip_stops, incident_reports, incident_history, bin_photos`; cột mới của `bins, areas, collection_events` (mục 6); thêm vai trò dùng `STUDENT` ở nhiều trang; biến môi trường mới (mục 10) | Chức năng Hà Nội |
+| 23/12/2026 | Sự cố tách khỏi `alerts`, chuỗi `NEW → ACKNOWLEDGED → IN_PROGRESS → DONE`, không lùi, người nhận được gán khi tiếp nhận. Trang cảnh báo lọc theo khu vực/nguồn như Tổng quan | Cảnh báo cảm biến và phản ánh của người dùng là hai việc khác nhau |
+| 23/12/2026 | Hoàn tất điểm dừng chuyến với thùng mô phỏng gọi `simCollected` trong tiến trình (không MQTT); chặn hoàn tất khi thùng không còn ACTIVE hoặc có nhiệm vụ sinh viên đang mở | Thùng mô phỏng không bị đầy lại ngay; không ghi lượt thu cho thùng ẩn/xoá |
+| 23/12/2026 | Cặp toạ độ `lat/lng` phải cùng có hoặc cùng trống (CHECK `NOT VALID`; migration đưa nửa cặp cũ về NULL trước vì PostgreSQL kiểm tra CHECK `NOT VALID` mỗi lần UPDATE dòng) | Tránh dòng cũ không cập nhật được |
+| 23/12/2026 | `.gitignore` thêm `*.sqlite3` (tệp `smartwaste.sqlite3` còn lại từ hướng Flask không phải của dự án) | Kiến trúc đã chốt dùng PostgreSQL |
+| 23/12/2026 | Không mở `DROP` khi giữa mẫu trước và mẫu hiện tại (tính lùi thêm cửa sổ gộp 10 phút) đã có lượt thu gom ghi nhận; lượt thu được gộp cũng đóng cảnh báo `WARN/FULL/DROP` | Thu tay ở mức thấp (ví dụ 30% → 5%) giảm dưới `drop_pct` nên trước đây bị báo nhầm là bất thường |
 
 ## 13. Việc còn mở
 
@@ -285,7 +358,13 @@ Web: `BACKEND_URL` (chuyển tiếp `/api`), `NEXT_PUBLIC_BACKEND_PORT` (cổng 
 - [ ] Cập nhật báo cáo bài 2 theo các quyết định ở mục 12 (bảng chân, điện trở, cột mới, cách tính thời điểm đo).
 - [ ] Thống nhất với nhóm về việc bỏ hướng Flask.
 - [ ] Bảng chân của mạch demo cũ (có khác báo cáo) chưa được cung cấp; nếu dùng lại mạch đó, đối chiếu với mục 3.1 trước.
-- [ ] (Khi ra ngoài lab) bật TLS cho Mosquitto và HTTPS cho web.
+- [ ] (Khi ra ngoài lab) bật TLS cho Mosquitto và HTTPS cho web. **HTTPS cho web cần sớm hơn** nếu dùng GPS điện thoại (xem README mục 3.8); backend `:4000/ws` cũng cần TLS qua proxy.
+- [ ] Thử thực địa trước khi bật: geocoder (`GEOCODER_URL`, chọn dịch vụ không cấm sử dụng này), OSRM đi bộ / xe đẩy; chọn nguồn bản đồ/Nominatim cho sản xuất (OSM tile và Nominatim công cộng không dành cho lưu lượng lớn).
+- [ ] So sánh chế độ "Thông minh" với "Ngắn nhất" trên dữ liệu thật (`compare:true`) rồi mới quyết định có đổi mặc định.
+- [ ] Mở một file XLSX xuất ra trong Excel và LibreOffice; chạy `schema.sql` hai lần trên bản sao PostgreSQL.
+- [ ] Chưa giới hạn tần suất (rate limit) cho các điểm cuối của sinh viên (`/student`, `/incidents`), hàng đợi geocoder chưa có giới hạn độ dài, `/stats/summary` và xuất chạy nặng đồng bộ, WebSocket chỉ phát id không xác thực (đã ghi ở `ws.ts`), `EXPORT_MAX_ROWS` mặc định 200 000 (nên giảm cho XLSX). Chấp nhận ở quy mô lab; thêm bộ nhớ đệm/giới hạn khi mở rộng.
+- [ ] Thông báo lỗi kiểm tra đầu vào (zod) còn tiếng Anh ở các trường hợp hiếm; đặt error map tiếng Việt.
+- [ ] Nhãn nguồn "Mô phỏng" chưa gắn trên danh sách sự cố; tìm theo toà nhà dựa vào `address`/`location_note`; in QR từ địa chỉ công khai của web, không phải `localhost`.
 
 ## 14. Quy ước khi sửa hệ thống
 
@@ -293,6 +372,9 @@ Web: `BACKEND_URL` (chuyển tiếp `/api`), `NEXT_PUBLIC_BACKEND_PORT` (cổng 
 - **Đổi định dạng MQTT:** xem cuối mục 5.
 - **Đổi ngưỡng/tham số của thùng:** sửa trên trang Quản trị (từng thùng). Đổi giá trị mặc định thì sửa cùng lúc `schema.sql` (`ALTER COLUMN ... SET DEFAULT`), `api.ts` (zod), form `web/app/admin/page.tsx`, đầu firmware và `simulator.py`; cập nhật mục 4, 7, 12.
 - **Đổi hằng số phía server** (gộp thu gom 10 phút, 3 mẫu SUSPECT, xác suất mô phỏng): `backend/src/analytics.ts`, `state.ts`, `sim.ts`; chạy `npm test`.
-- **Đổi CSDL:** thêm `ALTER TABLE ... IF NOT EXISTS` cuối `schema.sql`; cập nhật mục 6.
-- **Kiểm tra trước khi giao:** `backend: npm test` và `npx tsc`; `web: npm run build`; firmware biên dịch được trong Arduino IDE.
+- **Đổi CSDL:** thêm `ALTER TABLE ... IF NOT EXISTS` cuối `schema.sql`; cập nhật mục 6. Ràng buộc mới phải đi kèm `DROP CONSTRAINT IF EXISTS` ngay trước để chạy lại được.
+- **Đổi bộ lọc nhật ký/thống kê:** sửa đồng thời `buildCollectionWhere` và `eventMatches` trong `core/collection-filter.ts` (bản SQL và bản JS dùng làm chuẩn kiểm thử), `collection-filter.test.ts`.
+- **Thêm trường quản lý hoặc cấu hình cho thùng:** khai báo trong `core/bin-config.ts` (`MANAGEMENT_FIELDS` / `CONFIG_FIELDS`). Đường quản lý không được import `mqtt.ts` (có test kiểm tra).
+- **Đổi kiểu dữ liệu API dùng chung** (`Bin`, `CollectionRow`, `PlanResponse`…): `web/lib/api-types.mts`, backend `import type` từ đó.
+- **Kiểm tra trước khi giao:** `backend: npm test` và `npx tsc`; `web: npm run build`; firmware biên dịch được trong Arduino IDE; `git diff --stat -- firmware broker` rỗng nếu chỉ đổi phần quản lý/web.
 - Mọi quyết định mới ghi vào mục 12, kèm ngày.

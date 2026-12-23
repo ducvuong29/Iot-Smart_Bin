@@ -1,25 +1,27 @@
 'use client';
-import { type FormEvent, useState } from 'react';
+import { useState } from 'react';
+import { AdminAreas } from '@/components/AdminAreas';
+import { AdminBinConfig } from '@/components/AdminBinConfig';
+import { AdminBinForm } from '@/components/AdminBinForm';
+import { AdminDepots } from '@/components/AdminDepots';
+import { AdminUsers, type UserRow } from '@/components/AdminUsers';
 import { Shell, StateBadge } from '@/components/Shell';
 import { isOnCampus } from '@/lib/campus';
-import { api, type Bin, ROLE_LABEL, type User, useLive, useSocket } from '@/lib/api';
+import { api, type Area, type Bin, useLive, useSocket } from '@/lib/api';
 
-type Area = { id: number; name: string };
-type UserRow = User & { email: string };
 type DeletedBin = { id: number; code: string; name: string; deleted_at: string };
-
-const num = (v: FormDataEntryValue | null) => (v === null || v === '' ? null : Number(v));
 
 export default function AdminPage() {
   return <Shell adminOnly><Admin /></Shell>;
 }
 
 function Admin() {
-  const { data: bins, reload: reloadBins } = useLive<Bin[]>('/bins?all=1');
+  const { data: bins, reload: reloadBins } = useLive<Bin[]>('/bins?all=1&source=both');
   const { data: deleted, reload: reloadDeleted } = useLive<DeletedBin[]>('/bins/deleted');
   const { data: areas, reload: reloadAreas } = useLive<Area[]>('/areas');
   const { data: users, reload: reloadUsers } = useLive<UserRow[]>('/users');
-  const [editing, setEditing] = useState<Bin | null>(null);
+  // editing: null = đóng, 'new' = thêm thùng, Bin = sửa thùng
+  const [editing, setEditing] = useState<Bin | 'new' | null>(null);
   const [error, setError] = useState('');
   const [replies, setReplies] = useState<string[]>([]);
 
@@ -35,120 +37,68 @@ function Admin() {
     try { await fn(); } catch (e) { setError((e as Error).message); }
   };
 
-  function saveBin(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const f = new FormData(e.currentTarget);
-    const body = {
-      code: f.get('code'), name: f.get('name'), area_name: String(f.get('area_name') ?? '').trim() || null, lat: num(f.get('lat')), lng: num(f.get('lng')),
-      height_cm: num(f.get('height_cm')), full_dist_cm: num(f.get('full_dist_cm')), warn_pct: num(f.get('warn_pct')),
-      full_pct: num(f.get('full_pct')), period_s: num(f.get('period_s')),
-      sample_s: num(f.get('sample_s')), change_pct: num(f.get('change_pct')), jump_pct: num(f.get('jump_pct')),
-      confirm_pct: num(f.get('confirm_pct')), tolerance_cm: num(f.get('tolerance_cm')), drop_pct: num(f.get('drop_pct')), source: f.get('source'),
-      status: f.get('status') ?? 'ACTIVE',
-    };
-    const form = e.currentTarget;
-    run(async () => {
-      if (editing) await api(`/bins/${editing.id}`, { method: 'PUT', json: body });
-      else await api('/bins', { method: 'POST', json: body });
-      setEditing(null);
-      form.reset();
-      reloadBins(); reloadAreas();
-    });
-  }
-
-  function saveUser(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const f = new FormData(e.currentTarget);
-    const form = e.currentTarget;
-    run(async () => {
-      await api('/users', { method: 'POST', json: Object.fromEntries(f) });
-      form.reset();
-      reloadUsers();
-    });
-  }
-
   const command = (bin: Bin, cmd: string, target?: string) =>
     run(() => api(`/bins/${bin.id}/command`, { method: 'POST', json: { cmd, target } }));
 
-  async function fillDemo(bin: Bin) {
-    await run(async () => {
-      await api(`/collection-tasks/demo/${bin.id}`, { method: 'POST' });
-      await reloadBins();
-    });
-  }
+  const fillDemo = (bin: Bin) => run(async () => {
+    await api(`/collection-tasks/demo/${bin.id}`, { method: 'POST' });
+    await reloadBins();
+  });
 
-  const b = editing;
+  const saved = () => { setEditing(null); reloadBins(); reloadAreas(); };
+  // Bản mới nhất của thùng đang sửa (danh sách tự làm mới qua WebSocket)
+  const bin = editing && editing !== 'new' ? bins?.find((x) => x.id === editing.id) ?? editing : null;
+
   return (
     <>
       <h1>Quản trị</h1>
-      {error && <div className="card error">{error}</div>}
+      {error && <div className="card error" role="alert">{error}</div>}
+
+      {editing && (
+        <div className="card">
+          <h2>{bin ? `Sửa thông tin thùng ${bin.code}` : 'Thêm thùng'}</h2>
+          <AdminBinForm key={bin?.id ?? 'new'} bin={bin} areas={areas ?? []} onSaved={saved} onCancel={() => setEditing(null)} />
+        </div>
+      )}
+      {bin && (
+        <div className="card">
+          <h2>Cấu hình thiết bị {bin.code}</h2>
+          <p className="muted">Tách riêng khỏi thông tin quản lý: chỉ lưu ở đây mới thay đổi cấu hình gửi xuống thiết bị.</p>
+          <AdminBinConfig bin={bin} onSaved={() => { reloadBins(); }} />
+        </div>
+      )}
 
       <div className="card">
-        <h2>{b ? `Sửa thùng ${b.code}` : 'Thêm thùng'}</h2>
-        <form onSubmit={saveBin} key={b?.id ?? 'new'}>
-          <h3 className="group">Thông tin thùng</h3>
-          <div className="form">
-            <label>Mã thùng (= tài khoản MQTT)<input name="code" required defaultValue={b?.code} disabled={!!b} pattern="[A-Za-z0-9_\-]{1,32}" /></label>
-            <label>Tên<input name="name" required defaultValue={b?.name} /></label>
-            <label>Khu vực (chọn hoặc gõ tên mới)<input name="area_name" list="area-list" defaultValue={b?.area_name ?? ''} placeholder="— chưa gán —" /></label>
-            <datalist id="area-list">{areas?.map((a) => <option key={a.id} value={a.name} />)}</datalist>
-            <label>Vĩ độ<input name="lat" type="number" step="any" defaultValue={b?.lat ?? ''} /></label>
-            <label>Kinh độ<input name="lng" type="number" step="any" defaultValue={b?.lng ?? ''} /></label>
-            <label>Nguồn<select name="source" defaultValue={b?.source ?? 'REAL'}><option value="REAL">Thùng thật</option><option value="SIMULATED">Mô phỏng</option></select></label>
-            {b && <label>Hiển thị<select name="status" defaultValue={b.status}><option value="ACTIVE">Đang dùng</option><option value="HIDDEN">Ẩn</option></select></label>}
-          </div>
-          <h3 className="group">Hiệu chuẩn và ngưỡng</h3>
-          <div className="form">
-            <label>Khoảng cách tới đáy khi rỗng (cm)<input name="height_cm" type="number" step="0.1" required defaultValue={b?.height_cm ?? 50} /></label>
-            <label>Khoảng cách tới vạch đầy (cm)<input name="full_dist_cm" type="number" step="0.1" required defaultValue={b?.full_dist_cm ?? 2} /></label>
-            <label>Ngưỡng sắp đầy (%)<input name="warn_pct" type="number" required defaultValue={b?.warn_pct ?? 30} /></label>
-            <label>Ngưỡng đầy (%)<input name="full_pct" type="number" required defaultValue={b?.full_pct ?? 80} /></label>
-          </div>
-          <h3 className="group">Thông số đo và gửi</h3>
-          <div className="form">
-            <label>Đo mỗi (giây)<input name="sample_s" type="number" min="2" required defaultValue={b?.sample_s ?? 10} /></label>
-            <label>Chu kỳ gửi (giây)<input name="period_s" type="number" required defaultValue={b?.period_s ?? 60} /></label>
-            <label>Gửi ngay khi mức đầy đổi từ (%)<input name="change_pct" type="number" step="0.1" min="1" required defaultValue={b?.change_pct ?? 5} /></label>
-            <label>Mức nhảy cần xác nhận khi nắp không mở (%)<input name="jump_pct" type="number" step="0.1" min="5" required defaultValue={b?.jump_pct ?? 30} /></label>
-            <label>Mẫu xác nhận lệch dưới (%)<input name="confirm_pct" type="number" step="0.1" min="1" required defaultValue={b?.confirm_pct ?? 5} /></label>
-            <label>Sai số cho phép gần hơn vạch đầy (cm)<input name="tolerance_cm" type="number" step="0.1" min="0" required defaultValue={b?.tolerance_cm ?? 5} /></label>
-            <label>Giảm từ ngần này thì tính là đã thu gom (%)<input name="drop_pct" type="number" step="0.1" min="5" required defaultValue={b?.drop_pct ?? 30} /></label>
-          </div>
-          <div className="row" style={{ marginTop: 12 }}>
-            <button className="primary">{b ? 'Lưu' : 'Thêm'}</button>
-            {b && <button type="button" onClick={() => setEditing(null)}>Huỷ</button>}
-          </div>
-        </form>
-      </div>
-
-      <div className="card">
-        <h2>Danh sách thùng</h2>
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          <h2>Danh sách thùng</h2>
+          {!editing && <button className="primary" onClick={() => setEditing('new')}>Thêm thùng</button>}
+        </div>
         <div className="table-box">
           <table>
-            <thead><tr><th>Mã</th><th>Tên</th><th>Khu vực</th><th>Trạng thái</th><th>Hiệu chuẩn</th><th>Ngưỡng</th><th></th></tr></thead>
+            <thead><tr><th>Mã</th><th>Tên</th><th>Khu vực</th><th>Địa chỉ</th><th>Trạng thái</th><th></th></tr></thead>
             <tbody>
-              {bins?.map((bin) => (
-                <tr key={bin.id} style={{ opacity: bin.status === 'HIDDEN' ? 0.5 : 1 }}>
-                  <td>{bin.code}</td><td>{bin.name}{bin.status === 'HIDDEN' && ' (ẩn)'}</td><td>{bin.area_name ?? '—'}</td>
-                  <td><StateBadge state={bin.state} /></td>
-                  <td>{bin.height_cm} / {bin.full_dist_cm} cm</td><td>{bin.warn_pct}% / {bin.full_pct}%</td>
+              {bins?.map((b) => (
+                <tr key={b.id} style={{ opacity: b.status === 'HIDDEN' ? 0.5 : 1 }}>
+                  <td>{b.code}</td><td>{b.name}{b.status === 'HIDDEN' && ' (ẩn)'}</td><td>{b.area_name ?? '—'}</td>
+                  <td>{b.address ?? (b.lat === null ? 'Thiếu vị trí' : '—')}</td>
+                  <td><StateBadge state={b.state} /></td>
                   <td className="row">
-                    <button onClick={() => { setEditing(bin); scrollTo({ top: 0, behavior: 'smooth' }); }}>Sửa</button>
+                    <button onClick={() => { setEditing(b); scrollTo({ top: 0, behavior: 'smooth' }); }}>Sửa</button>
                     <button onClick={() => run(async () => {
-                      await api(`/bins/${bin.id}/visibility`, { method: 'POST', json: { hidden: bin.status === 'ACTIVE' } });
+                      await api(`/bins/${b.id}/visibility`, { method: 'POST', json: { hidden: b.status === 'ACTIVE' } });
                       reloadBins();
-                    })}>{bin.status === 'ACTIVE' ? 'Ẩn' : 'Hiện lại'}</button>
-                    <button className="danger" onClick={() => confirm(`Xoá thùng ${bin.code}? Lịch sử vẫn được giữ, khôi phục được ở mục "Thùng đã xoá".`) && run(async () => {
-                      await api(`/bins/${bin.id}`, { method: 'DELETE' });
-                      if (editing?.id === bin.id) setEditing(null);
+                    })}>{b.status === 'ACTIVE' ? 'Ẩn' : 'Hiện lại'}</button>
+                    <button className="danger" onClick={() => confirm(`Xoá thùng ${b.code}? Lịch sử vẫn được giữ, khôi phục được ở mục "Thùng đã xoá".`) && run(async () => {
+                      await api(`/bins/${b.id}`, { method: 'DELETE' });
+                      if (bin?.id === b.id) setEditing(null);
                       reloadBins(); reloadDeleted();
                     })}>Xoá</button>
-                    {bin.source === 'SIMULATED' && bin.status === 'ACTIVE' && isOnCampus(bin.lat, bin.lng) &&
-                      <button onClick={() => fillDemo(bin)}>Mô phỏng thùng đầy</button>}
-                    {bin.source === 'REAL' && bin.status === 'ACTIVE' && <>
-                      <button onClick={() => command(bin, 'ping')}>Ping</button>
-                      <button onClick={() => command(bin, 'calibrate', 'empty')} title="Thùng rỗng, nắp đóng">Đo mốc rỗng</button>
-                      <button onClick={() => command(bin, 'calibrate', 'full')} title="Đặt vật phẳng ở vạch đầy, nắp đóng">Đo mốc đầy</button>
+                    {b.source === 'SIMULATED' && b.status === 'ACTIVE' && isOnCampus(b.lat, b.lng) &&
+                      <button onClick={() => fillDemo(b)}>Mô phỏng thùng đầy</button>}
+                    {b.source === 'REAL' && b.status === 'ACTIVE' && <>
+                      <button onClick={() => command(b, 'ping')}>Ping</button>
+                      <button onClick={() => command(b, 'calibrate', 'empty')} title="Thùng rỗng, nắp đóng">Đo mốc rỗng</button>
+                      <button onClick={() => command(b, 'calibrate', 'full')} title="Đặt vật phẳng ở vạch đầy, nắp đóng">Đo mốc đầy</button>
                     </>}
                   </td>
                 </tr>
@@ -171,19 +121,9 @@ function Admin() {
         </>}
       </div>
 
-        <div className="card">
-          <h2>Tài khoản</h2>
-          <form className="form" onSubmit={saveUser}>
-            <label>Tên<input name="name" required /></label>
-            <label>Email<input name="email" type="email" required /></label>
-            <label>Mật khẩu (≥ 8 ký tự)<input name="password" type="password" minLength={8} required /></label>
-            <label>Vai trò<select name="role"><option value="COLLECTOR">Nhân viên thu gom</option><option value="STUDENT">Sinh viên</option><option value="ADMIN">Quản trị</option></select></label>
-            <button className="primary">Tạo tài khoản</button>
-          </form>
-          <div className="table-box" style={{ marginTop: 12 }}><table><tbody>
-            {users?.map((u) => <tr key={u.id}><td>{u.name}</td><td>{u.email}</td><td>{ROLE_LABEL[u.role]}</td></tr>)}
-          </tbody></table></div>
-        </div>
+      <AdminAreas areas={areas ?? []} onChanged={() => { reloadAreas(); reloadBins(); }} />
+      <AdminDepots />
+      <AdminUsers users={users ?? []} onChanged={reloadUsers} />
     </>
   );
 }

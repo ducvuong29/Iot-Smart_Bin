@@ -155,7 +155,7 @@ taskApi.post('/:id/finish', requireAuth('ADMIN', 'COLLECTOR'), async (req, res) 
     const [bin] = (await c.query<Bin>('SELECT * FROM bins WHERE id = $1 FOR SHARE', [task.bin_id])).rows;
     if (task.status === 'COLLECTOR' && bin.status !== 'ACTIVE') return null;
     const approved = task.status === 'REVIEW';
-    await saveCollection(c, bin, 'MANUAL', bin.source === 'SIMULATED' ? new Date() : task.submitted_at ?? new Date(), null, null, task.student_id ?? userId, task.offered_at);
+    await saveCollection(c, bin, 'MANUAL', bin.source === 'SIMULATED' ? new Date() : task.submitted_at ?? new Date(), null, null, task.student_id ?? userId, task.offered_at, { taskId: id });
     await c.query('UPDATE collection_tasks SET status = $2 WHERE id = $1', [id, approved ? 'APPROVED' : 'COLLECTED']);
     return bin;
   });

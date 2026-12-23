@@ -3,13 +3,27 @@ import express, { type Request, type Response } from 'express';
 import { z } from 'zod';
 import { q, tx } from './db.ts';
 import { taskApi } from './collection-tasks.ts';
-import { isOnCampus } from '../../web/lib/campus-boundary.mts';
 import { type AuthUser, hashPassword, requireAuth, signToken, verifyPassword } from './auth.ts';
 import { clearConfig, publishConfig, sendCommand } from './mqtt.ts';
 import { type Bin, binSummaries, getBin, priority, saveCollection } from './state.ts';
 import { broadcast } from './ws.ts';
 import { simCollected } from './sim.ts';
-import { MAX_STOPS, planRoute } from './route.ts';
+import { type BinFilterOpts, filterBins } from './core/bin-filter.ts';
+import { configChanged } from './core/bin-config.ts';
+import { checkLocation, validateCoords } from './core/location.ts';
+import { binRepo } from './routes/bin-repo.ts';
+import { SELECT_SQL, rowFromDb } from './core/collection-query.ts';
+import { lookupApi } from './routes/lookup.ts';
+import { studentApi } from './routes/student.ts';
+import { incidentsApi } from './routes/incidents.ts';
+import { binManagementApi } from './routes/bin-management.ts';
+import { geocodeApi } from './routes/geocode.ts';
+import { overviewApi } from './routes/overview.ts';
+import { collectionsApi } from './routes/collections.ts';
+import { statsApi } from './routes/stats.ts';
+import { routeApi } from './routes/route.ts';
+import { tripsApi } from './routes/trips.ts';
+import { depotsApi } from './routes/depots.ts';
 
 export const api = express.Router();
 const TZ = () => process.env.TZ_NAME || 'Asia/Ho_Chi_Minh';
@@ -35,13 +49,23 @@ const binFields = z.object({
   drop_pct: z.number().min(5).max(100).default(30),
   source: z.enum(['REAL', 'SIMULATED']),
   status: z.enum(['ACTIVE', 'HIDDEN']).default('ACTIVE'),
+  // thông tin quản lý (tùy chọn): lưu không đụng cấu hình thiết bị
+  address: z.string().trim().max(300).nullable().optional(),
+  location_note: z.string().trim().max(500).nullable().optional(),
+  location_source: z.enum(['GPS', 'GEOCODE', 'MANUAL_PIN']).nullable().optional(),
+  location_accuracy_m: z.number().min(0).max(100000).nullable().optional(),
+  // cờ của form, không lưu vào bảng: xác nhận ghim và chấp nhận cảnh báo vị trí (xem POST /bins)
+  location_confirmed: z.boolean().optional(),
+  acknowledge_warnings: z.boolean().optional(),
 });
 const binChecks = (b: { height_cm: number; full_dist_cm: number; warn_pct: number; full_pct: number; sample_s: number; period_s: number }) =>
   b.height_cm > b.full_dist_cm + 2 && b.warn_pct < b.full_pct && b.sample_s <= b.period_s;
 const BIN_RULES = 'Mốc rỗng phải xa hơn mốc đầy ít nhất 2 cm và ngưỡng sắp đầy nhỏ hơn ngưỡng đầy, chu kỳ đo không dài hơn chu kỳ gửi';
-const newBin = binFields.extend({ code: z.string().regex(/^[A-Za-z0-9_-]{1,32}$/, 'Mã thùng chỉ gồm chữ, số, - và _') })
-  .refine(binChecks, BIN_RULES);
-const binUpdate = binFields.refine(binChecks, BIN_RULES);
+const bothOrNeither = (b: { lat: number | null; lng: number | null }) => (b.lat === null) === (b.lng === null);
+const PAIR_RULE = 'Cần nhập đủ cả vĩ độ và kinh độ';
+export const newBin = binFields.extend({ code: z.string().regex(/^[A-Za-z0-9_-]{1,32}$/, 'Mã thùng chỉ gồm chữ, số, - và _') })
+  .refine(binChecks, BIN_RULES).refine(bothOrNeither, PAIR_RULE);
+export const binUpdate = binFields.refine(binChecks, BIN_RULES).refine(bothOrNeither, PAIR_RULE);
 
 // Khu vực nhập ngay trong form thùng: ưu tiên tên (không phân biệt hoa thường), sau đó mới tới area_id
 async function resolveArea(b: { area_id?: number | null; area_name?: string | null }) {
@@ -53,6 +77,7 @@ async function resolveArea(b: { area_id?: number | null; area_name?: string | nu
 const areaInput = z.object({
   name: z.string().trim().min(1).max(100), description: z.string().max(500).default(''),
   center_lat: coord(-90, 90), center_lng: coord(-180, 180),
+  zoom: z.number().int().min(1).max(20).nullable().optional(),
 });
 
 // ---------- Đăng nhập ----------
@@ -81,11 +106,39 @@ api.post('/auth/login', async (req, res) => {
 api.use(requireAuth());
 api.get('/me', (_req, res) => res.json(user(res)));
 api.use('/collection-tasks', taskApi);
+api.use('/lookup', lookupApi);    // A, C, S: mã QR dẫn tới thùng
+api.use('/student', studentApi);  // S, A, C
+api.use('/incidents', incidentsApi); // phân quyền trong router
 api.use(requireAuth('ADMIN', 'COLLECTOR'));
+api.use('/bins', binManagementApi); // trước các handler /bins/:id cũ; đường quản lý không gọi MQTT
+api.use('/geocode', geocodeApi);
+api.use('/overview', overviewApi);
+api.use('/collections', collectionsApi);
+api.use('/stats', statsApi); // /stats/summary, /stats/heatmap; GET /stats cũ khai báo bên dưới
+api.use('/route', routeApi);
+api.use('/trips', tripsApi);
+api.use('/depots', depotsApi);
+
+// Bộ lọc chung của danh sách thùng: area (id | none), source (real | sim | both, mặc định both), state, missing_location
+const binQuery = z.object({
+  area: z.union([z.literal('none'), z.coerce.number().int().positive()]).optional(),
+  source: z.enum(['real', 'sim', 'both']).default('both'),
+  state: z.string().optional(),
+  missing_location: z.literal('1').optional(),
+});
+function binFilterOpts(query: unknown): BinFilterOpts {
+  const p = binQuery.parse(query);
+  const states = (p.state ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  const valid = ['FULL', 'WARN', 'NORMAL', 'UNKNOWN', 'OFFLINE', 'needs'];
+  if (states.some((x) => !valid.includes(x))) throw new z.ZodError([{ code: 'custom', path: ['state'], message: 'Trạng thái không hợp lệ' }]);
+  return { area: p.area, source: p.source, state: states as BinFilterOpts['state'], missingLocation: p.missing_location === '1' };
+}
 
 // ---------- Thùng rác ----------
 api.get('/bins', async (req, res) => {
-  res.json(await binSummaries({ includeHidden: req.query.all === '1' && user(res).role === 'ADMIN' }));
+  const opts = binFilterOpts(req.query);
+  const bins = await binSummaries({ includeHidden: req.query.all === '1' && user(res).role === 'ADMIN', area: opts.area, source: opts.source });
+  res.json(filterBins(bins, opts));
 });
 
 // Thùng đã xoá mềm (để khôi phục); khai báo trước /bins/:id
@@ -105,9 +158,9 @@ api.get('/bins/:id/history', async (req, res) => {
   const points = await q(
     `SELECT measured_at, fill_pct, distance_cm, quality, lid_open FROM telemetry
      WHERE bin_id = $1 AND measured_at > now() - make_interval(hours => $2) ORDER BY measured_at`, [id, hours]);
-  const collections = await q(
-    `SELECT c.*, u.name AS user_name FROM collection_events c LEFT JOIN users u ON u.id = c.user_id
-     WHERE c.bin_id = $1 AND c.collected_at > now() - make_interval(hours => $2) ORDER BY c.collected_at`, [id, hours]);
+  // Cùng SELECT với nhật ký thu gom: có fill_after, verification (PENDING = chờ xác minh), actor, methods
+  const collections = (await q(
+    `${SELECT_SQL} WHERE e.bin_id = $1 AND e.collected_at > now() - make_interval(hours => $2) ORDER BY e.collected_at`, [id, hours])).map(rowFromDb);
   res.json({ points, collections });
 });
 
@@ -115,13 +168,25 @@ api.post('/bins', requireAuth('ADMIN'), async (req, res) => {
   const body = newBin.safeParse(req.body);
   if (!body.success) return res.status(400).json({ error: body.error.issues[0].message });
   const b = body.data;
+  const hasPin = b.lat !== null && b.lng !== null;
+  if (hasPin) {
+    const v = validateCoords(b.lat, b.lng);
+    if (!v.ok) return res.status(400).json({ error: v.message });
+    if (b.location_confirmed !== true) return res.status(400).json({ error: 'Cần xác nhận vị trí' });
+    const warnings = checkLocation(b.lat!, b.lng!, await binRepo.others(0));
+    if (warnings.length && b.acknowledge_warnings !== true) return res.status(409).json({ error: warnings.map((w) => w.message).join(' '), warnings });
+  }
   try {
     const [bin] = await q<Bin>(
       `INSERT INTO bins (code, name, area_id, lat, lng, height_cm, full_dist_cm, warn_pct, full_pct, period_s, source, status,
-         sample_s, change_pct, jump_pct, confirm_pct, tolerance_cm, drop_pct)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) RETURNING *`,
+         sample_s, change_pct, jump_pct, confirm_pct, tolerance_cm, drop_pct, address, location_note, location_source,
+         location_accuracy_m, location_updated_at, location_updated_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22,
+         CASE WHEN $4::float8 IS NULL THEN NULL ELSE now() END, $23) RETURNING *`,
       [b.code, b.name, await resolveArea(b), b.lat, b.lng, b.height_cm, b.full_dist_cm, b.warn_pct, b.full_pct, b.period_s, b.source, b.status,
-       b.sample_s, b.change_pct, b.jump_pct, b.confirm_pct, b.tolerance_cm, b.drop_pct]);
+       b.sample_s, b.change_pct, b.jump_pct, b.confirm_pct, b.tolerance_cm, b.drop_pct,
+       b.address ?? null, b.location_note ?? null, b.location_source ?? null,
+       hasPin ? b.location_accuracy_m ?? null : null, hasPin ? user(res).id : null]);
     publishConfig(bin);
     broadcast({ type: 'changed', bin_id: bin.id });
     res.status(201).json(bin);
@@ -130,18 +195,32 @@ api.post('/bins', requireAuth('ADMIN'), async (req, res) => {
   }
 });
 
+// Cũ (còn dùng ở /admin tới khi có form mới): nhận cả thông tin quản lý lẫn cấu hình nhưng chỉ đẩy cấu hình xuống ESP32
+// khi một trường cấu hình thật sự đổi. Sửa tên/địa chỉ/vị trí/khu vực không gửi MQTT.
 api.put('/bins/:id', requireAuth('ADMIN'), async (req, res) => {
   const body = binUpdate.safeParse(req.body);
   if (!body.success) return res.status(400).json({ error: body.error.issues[0].message });
   const b = body.data;
+  if (b.lat !== null && b.lng !== null) {
+    const v = validateCoords(b.lat, b.lng);
+    if (!v.ok) return res.status(400).json({ error: v.message });
+  }
+  const id = idParam(req);
+  const before = await getBin(id);
+  if (!before) return res.status(404).json({ error: 'Không có thùng này' });
+  const sets: [string, unknown][] = [
+    ['name', b.name], ['area_id', await resolveArea(b)], ['lat', b.lat], ['lng', b.lng], ['height_cm', b.height_cm],
+    ['full_dist_cm', b.full_dist_cm], ['warn_pct', b.warn_pct], ['full_pct', b.full_pct], ['period_s', b.period_s],
+    ['source', b.source], ['status', b.status], ['sample_s', b.sample_s], ['change_pct', b.change_pct],
+    ['jump_pct', b.jump_pct], ['confirm_pct', b.confirm_pct], ['tolerance_cm', b.tolerance_cm], ['drop_pct', b.drop_pct],
+  ];
+  for (const k of ['address', 'location_note', 'location_source'] as const) if (b[k] !== undefined) sets.push([k, b[k]]);
+  if (b.lat !== before.lat || b.lng !== before.lng) sets.push(['location_updated_at', new Date()], ['location_updated_by', user(res).id]);
   const [bin] = await q<Bin>(
-    `UPDATE bins SET name = $2, area_id = $3, lat = $4, lng = $5, height_cm = $6, full_dist_cm = $7, warn_pct = $8,
-       full_pct = $9, period_s = $10, source = $11, status = $12, sample_s = $13, change_pct = $14,
-       jump_pct = $15, confirm_pct = $16, tolerance_cm = $17, drop_pct = $18 WHERE id = $1 AND status <> 'DELETED' RETURNING *`,
-    [idParam(req), b.name, await resolveArea(b), b.lat, b.lng, b.height_cm, b.full_dist_cm, b.warn_pct, b.full_pct, b.period_s, b.source, b.status,
-     b.sample_s, b.change_pct, b.jump_pct, b.confirm_pct, b.tolerance_cm, b.drop_pct]);
+    `UPDATE bins SET ${sets.map(([k], i) => `${k} = $${i + 2}`).join(', ')} WHERE id = $1 AND status <> 'DELETED' RETURNING *`,
+    [id, ...sets.map(([, v]) => v)]);
   if (!bin) return res.status(404).json({ error: 'Không có thùng này' });
-  publishConfig(bin); // cấu hình mới đẩy xuống ESP32 qua bản tin retained
+  if (configChanged(before, bin)) publishConfig(bin); // cấu hình mới đẩy xuống ESP32 qua bản tin retained
   broadcast({ type: 'changed', bin_id: bin.id });
   res.json(bin);
 });
@@ -210,57 +289,46 @@ api.get('/priority', async (req, res) => {
   const lat = Number(req.query.lat);
   const lng = Number(req.query.lng);
   const start = Number.isFinite(lat) && Number.isFinite(lng) && req.query.lat && req.query.lng ? { lat, lng } : null;
-  res.json(await priority(start));
-});
-
-// ---------- Tìm đường tối ưu ----------
-const point = z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) });
-const routeInput = z.object({
-  start: point, end: point,
-  bin_ids: z.array(z.number().int().positive()).max(MAX_STOPS, `Mỗi tuyến tối đa ${MAX_STOPS} thùng, hãy lọc theo khu vực`),
-});
-api.post('/route', async (req, res) => {
-  const body = routeInput.safeParse(req.body);
-  if (!body.success) return res.status(400).json({ error: body.error.issues[0].message });
-  const { start, end, bin_ids } = body.data;
-  const stops = await q<{ id: number; lat: number; lng: number }>(
-    `SELECT id, lat, lng FROM bins WHERE id = ANY($1) AND status = 'ACTIVE' AND lat IS NOT NULL AND lng IS NOT NULL ORDER BY id`, [bin_ids]);
-  try {
-    res.json(await planRoute(start, end, stops.filter((b) => isOnCampus(b.lat, b.lng))));
-  } catch (e) {
-    console.error('[tim duong]', (e as Error).message);
-    res.status(502).json({ error: 'Không tìm được đường: máy chủ bản đồ không phản hồi hoặc có điểm không tới được. Thử lại sau.' });
-  }
+  res.json(await priority(start, binFilterOpts(req.query)));
 });
 
 // ---------- Khu vực ----------
-api.get('/areas', async (_req, res) => res.json(await q('SELECT * FROM areas ORDER BY id')));
+api.get('/areas', async (_req, res) => res.json(await q(
+  `SELECT a.*, (SELECT count(*) FROM bins b WHERE b.area_id = a.id AND b.status <> 'DELETED')::int AS bin_count FROM areas a ORDER BY a.id`)));
 
 api.post('/areas', requireAuth('ADMIN'), async (req, res) => {
   const body = areaInput.safeParse(req.body);
   if (!body.success) return res.status(400).json({ error: body.error.issues[0].message });
   const a = body.data;
-  res.status(201).json((await q('INSERT INTO areas (name, description, center_lat, center_lng) VALUES ($1, $2, $3, $4) RETURNING *',
-    [a.name, a.description, a.center_lat, a.center_lng]))[0]);
+  res.status(201).json((await q('INSERT INTO areas (name, description, center_lat, center_lng, zoom) VALUES ($1, $2, $3, $4, $5) RETURNING *',
+    [a.name, a.description, a.center_lat, a.center_lng, a.zoom ?? null]))[0]);
 });
 
 api.put('/areas/:id', requireAuth('ADMIN'), async (req, res) => {
   const body = areaInput.safeParse(req.body);
   if (!body.success) return res.status(400).json({ error: body.error.issues[0].message });
   const a = body.data;
-  const [area] = await q('UPDATE areas SET name = $2, description = $3, center_lat = $4, center_lng = $5 WHERE id = $1 RETURNING *',
-    [idParam(req), a.name, a.description, a.center_lat, a.center_lng]);
+  const [area] = await q(
+    'UPDATE areas SET name = $2, description = $3, center_lat = $4, center_lng = $5, zoom = CASE WHEN $6::boolean THEN $7::smallint ELSE zoom END WHERE id = $1 RETURNING *',
+    [idParam(req), a.name, a.description, a.center_lat, a.center_lng, a.zoom !== undefined, a.zoom ?? null]);
   if (!area) return res.status(404).json({ error: 'Không có khu vực này' });
   res.json(area);
 });
 
 // ---------- Cảnh báo ----------
+// area (id | none) và source (real | sim | both) như /bins; không gửi thì không lọc (source mặc định both)
 api.get('/alerts', async (req, res) => {
   const open = req.query.status !== 'all';
+  const opts = binFilterOpts(req.query);
+  const area = opts.area === undefined || opts.area === null ? null : String(opts.area);
+  const source = opts.source === 'real' ? 'REAL' : opts.source === 'sim' ? 'SIMULATED' : null;
   res.json(await q(
-    `SELECT a.*, b.code AS bin_code, b.name AS bin_name, u.name AS resolved_by_name FROM alerts a
+    `SELECT a.*, b.code AS bin_code, b.name AS bin_name, b.source, b.area_id, u.name AS resolved_by_name FROM alerts a
      JOIN bins b ON b.id = a.bin_id LEFT JOIN users u ON u.id = a.resolved_by
-     WHERE NOT $1 OR a.resolved_at IS NULL ORDER BY a.created_at DESC LIMIT 200`, [open]));
+     WHERE (NOT $1 OR a.resolved_at IS NULL)
+       AND ($2::text IS NULL OR ($2 = 'none' AND b.area_id IS NULL) OR b.area_id::text = $2)
+       AND ($3::text IS NULL OR b.source = $3)
+     ORDER BY a.created_at DESC LIMIT 200`, [open, area, source]));
 });
 
 api.post('/alerts/:id/resolve', async (req, res) => {

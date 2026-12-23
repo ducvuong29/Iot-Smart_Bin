@@ -16,7 +16,8 @@ export default function LoginPage() {
       });
       localStorage.setItem('token', token);
       localStorage.setItem('user', JSON.stringify(user));
-      location.href = homeFor(user.role);
+      const next = new URLSearchParams(location.search).get('next');
+      location.href = next && /^\/(?![/\\])/.test(next) ? next : homeFor(user.role);
     } catch (err) {
       setError((err as Error).message);
       setBusy(false);

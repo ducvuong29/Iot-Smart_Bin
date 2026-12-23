@@ -1,9 +1,14 @@
 'use client';
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { BinMap } from '@/components/BinMap';
-import { Shell } from '@/components/Shell';
-import { api, type CollectionInbox, type CollectionTask, type DropPoint, fmtTime, getUser, type Place, useLive } from '@/lib/api';
-import { demoPhoto, PHOTO_LABELS, type Photos, readPhoto } from './photos';
+import { CampusMap } from '@/components/CampusMap';
+import { IncidentForm } from '@/components/IncidentForm';
+import { Shell, SourceBadge } from '@/components/Shell';
+import {
+  api, type Bin, type CollectionInbox, type CollectionTask, type DropPoint, fmtDistance, fmtFill, fmtTime, getUser, type LookupBin,
+  type Place, STATE_ICON, STATE_LABEL, useLive,
+} from '@/lib/api';
+import { demoPhoto, PHOTO_LABELS, type Photos, readPhoto } from '@/lib/photos';
+import { FileInput } from '@/components/FileInput';
 
 const STATUS: Record<CollectionTask['status'], string> = {
   OFFERED: 'Đang mời sinh viên', CLAIMED: 'Sinh viên đã nhận', REVIEW: 'Chờ duyệt minh chứng',
@@ -56,10 +61,11 @@ function Tasks() {
           {approved >= 5 && <span>Đã nhận 1 điểm rèn luyện mô phỏng</span>}
         </section>}
       </div>
+      {role === 'STUDENT' && <StudentTools />}
       <div className="task-workspace">
         <section className="card task-map-panel" ref={mapRef} aria-label="Bản đồ nhiệm vụ">
           <h2>Bản đồ khuôn viên HUST</h2>
-          <BinMap bins={[]} places={places} focus={focus} height="clamp(340px, 60vh, 680px)" />
+          <CampusMap bins={[]} places={places} focus={focus} height="clamp(340px, 60vh, 680px)" />
           {places.length ? <div className="task-map-legend">
             <span>Thùng cần thu gom</span>
             {places.some((p) => !p.binId) && <span>Điểm đổ rác</span>}
@@ -89,6 +95,66 @@ function Tasks() {
       </>}
     </>
   );
+}
+
+type NearBin = Pick<Bin, 'id' | 'code' | 'name' | 'state' | 'fill_pct' | 'awaiting_reading' | 'source'> & { distance_m: number };
+
+// Sinh viên: tìm thùng gần nhất còn chỗ (vị trí chỉ lấy khi bấm nút) và báo sự cố cho một thùng
+function StudentTools() {
+  const [near, setNear] = useState<NearBin[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [target, setTarget] = useState<{ id: number; name: string } | null>(null);
+  const [code, setCode] = useState('');
+
+  function locate() {
+    setMessage('');
+    if (!navigator.geolocation) return setMessage('Trình duyệt không hỗ trợ định vị. Hãy quét mã QR trên thùng hoặc nhập mã thùng.');
+    setBusy(true);
+    navigator.geolocation.getCurrentPosition(async ({ coords }) => {
+      try {
+        const res = await api<{ items: NearBin[] } | NearBin[]>(`/student/nearest-bins?lat=${coords.latitude}&lng=${coords.longitude}&limit=5`);
+        const items = Array.isArray(res) ? res : res.items;
+        setNear(items);
+        if (!items.length) setMessage('Hiện chưa có thùng nào còn chỗ gần bạn.');
+      } catch (e) { setMessage((e as Error).message); }
+      finally { setBusy(false); }
+    }, () => {
+      setBusy(false);
+      setMessage('Không lấy được vị trí (cần cho phép định vị và HTTPS). Bạn vẫn có thể báo sự cố bằng mã thùng.');
+    }, { enableHighAccuracy: true, timeout: 10_000 });
+  }
+
+  async function findCode(event: FormEvent) {
+    event.preventDefault();
+    setMessage('');
+    try {
+      const bin = await api<LookupBin>(`/lookup/bins/by-code/${encodeURIComponent(code.trim())}`);
+      setTarget({ id: bin.id, name: `${bin.name} (${bin.code})` });
+    } catch (e) { setMessage((e as Error).message); }
+  }
+
+  return <section className="card" aria-label="Thùng gần nhất và báo sự cố">
+    <h2>Thùng gần nhất còn chỗ</h2>
+    <div className="row task-actions">
+      <button className="primary" disabled={busy} onClick={locate}>{busy ? 'Đang định vị…' : 'Tìm thùng gần tôi'}</button>
+    </div>
+    {message && <p role="status">{message}</p>}
+    {near && <ul>{near.map((b) => <li key={b.id} className="row">
+      <span><b>{b.name}</b> ({b.code}) <SourceBadge source={b.source} /> · {fmtDistance(b.distance_m)} · <span aria-hidden="true">{STATE_ICON[b.state]}</span> {STATE_LABEL[b.state]}
+        {' '}· {fmtFill(b)}</span>
+      <button type="button" onClick={() => setTarget({ id: b.id, name: `${b.name} (${b.code})` })}>Báo sự cố</button>
+    </li>)}</ul>}
+    <h2>Báo sự cố</h2>
+    <form className="row" onSubmit={findCode}>
+      <label>Mã thùng<input value={code} onChange={(e) => setCode(e.target.value)} required maxLength={40} /></label>
+      <button>Chọn thùng</button>
+    </form>
+    {target && <>
+      <IncidentForm binId={target.id} binName={target.name} />
+      <button type="button" onClick={() => setTarget(null)}>Đóng</button>
+    </>}
+  </section>;
 }
 
 function DropPointForm({ point, reload }: { point: DropPoint | null; reload: () => Promise<void> }) {
@@ -134,7 +200,7 @@ function DropPointForm({ point, reload }: { point: DropPoint | null; reload: () 
         {message && <span role="status">{message}</span>}
       </div>
     </form>
-    {picking && <BinMap bins={[]} height={320}
+    {picking && <CampusMap bins={[]} height={320}
       onPick={({ lat, lng }) => setCoords({ lat: lat.toFixed(6), lng: lng.toFixed(6) })} />}
   </section>;
 }
@@ -196,7 +262,7 @@ function TaskCard({ task, now, canClaim, reload, selected, onLocate }: {
         <h3>Minh chứng thu gom</h3>
         <div className="task-photos">
           {photoKinds.map((kind) => <div key={kind}>
-            <label>{PHOTO_LABELS[kind]}<input type="file" accept="image/*" capture="environment" disabled={busy}
+            <label>{PHOTO_LABELS[kind]}<FileInput accept="image/*" capture="environment" disabled={busy}
               onChange={(event) => {
                 const file = event.currentTarget.files?.[0];
                 setPhotos((previous) => ({ ...previous, [kind]: '' }));

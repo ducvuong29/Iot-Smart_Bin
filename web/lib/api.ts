@@ -1,17 +1,10 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-export type State = 'FULL' | 'WARN' | 'NORMAL' | 'UNKNOWN' | 'OFFLINE';
-export type Bin = {
-  id: number; code: string; name: string; area_id: number | null; area_name: string | null;
-  lat: number | null; lng: number | null; height_cm: number; full_dist_cm: number; warn_pct: number; full_pct: number;
-  period_s: number; sample_s: number; change_pct: number; jump_pct: number; confirm_pct: number; tolerance_cm: number; drop_pct: number;
-  source: 'REAL' | 'SIMULATED'; status: 'ACTIVE' | 'HIDDEN';
-  fill_pct: number | null; fill_at: string | null; awaiting_reading: boolean; last_seen: string | null;
-  lid_open: boolean | null; last_quality: string | null; last_collected_at: string | null; last_collected_pct: number | null;
-  connection: 'ONLINE' | 'OFFLINE' | 'UNKNOWN'; state: State; rate_pct_h: number | null; eta: number | null;
-  open_alerts: string[];
-};
+import type { Bin, Role, Source, SourceFilter, State } from './api-types.mts';
+
+// Kiểu dùng chung với backend nằm ở api-types.mts; re-export để trang chỉ cần import từ '@/lib/api'
+export type * from './api-types.mts';
 export type Place = { lat: number; lng: number; label: string; binId?: number };
 export type RoutePlan = {
   order: number[]; exact: boolean; distance_m: number; duration_s: number;
@@ -20,8 +13,9 @@ export type RoutePlan = {
 export type Alert = {
   id: number; bin_id: number; bin_code: string; bin_name: string; type: string; created_at: string;
   resolved_at: string | null; resolved_by_name: string | null; detail: string | null;
+  source: Source; area_id: number | null;
 };
-export type User = { id: number; name: string; role: 'ADMIN' | 'COLLECTOR' | 'STUDENT' };
+export type User = { id: number; name: string; role: Role };
 
 export type DropPoint = { name: string; lat: number; lng: number };
 export type CollectionTask = {
@@ -40,6 +34,10 @@ export const ROLE_LABEL: Record<User['role'], string> = {
 
 export const homeFor = (role: User['role']) => role === 'ADMIN' ? '/' : role === 'STUDENT' ? '/tasks' : '/collector';
 
+// Trạng thái luôn có chữ và ký hiệu, không chỉ dựa vào màu
+export const STATE_ICON: Record<State, string> = { FULL: '▲', WARN: '◆', NORMAL: '●', UNKNOWN: '?', OFFLINE: '✕' };
+export const SOURCE_LABEL: Record<Source, string> = { REAL: 'Thật', SIMULATED: 'Mô phỏng' };
+export const SOURCE_FILTER_LABEL: Record<SourceFilter, string> = { real: 'Thật', sim: 'Mô phỏng', both: 'Cả hai' };
 export const STATE_LABEL: Record<State, string> = {
   FULL: 'Đầy', WARN: 'Sắp đầy', NORMAL: 'Bình thường', UNKNOWN: 'Chưa có dữ liệu', OFFLINE: 'Mất kết nối',
 };
@@ -53,6 +51,10 @@ export const METHOD_LABEL: Record<string, string> = {
 export const getUser = (): User | null => {
   try { return JSON.parse(localStorage.getItem('user') ?? 'null'); } catch { return null; }
 };
+
+// Trang thông tin một thùng: sinh viên chỉ được vào trang công khai /b/{mã}, vai trò khác vào /bins/{id}
+export const binHref = (b: { id: number; code: string }) =>
+  getUser()?.role === 'STUDENT' ? `/b/${encodeURIComponent(b.code)}` : `/bins/${b.id}`;
 
 export function logout() {
   localStorage.removeItem('token');
@@ -105,26 +107,45 @@ export function useSocket(listener: Listener) {
 }
 
 // Tải dữ liệu và tự làm mới khi có thay đổi (WebSocket), dự phòng 30 s/lần
-export function useLive<T>(path: string | null, eventType?: string) {
+// opts.socket=false: không tải lại khi có bản tin WebSocket; opts.poll=false: không tải lại định kỳ 30 giây
+// Gộp các lần đọc cùng đường dẫn đang chạy đồng thời (Shell và trang cùng cần một dữ liệu, socket báo nhiều lần liền nhau)
+const inflight = new Map<string, Promise<unknown>>();
+function sharedGet<T>(path: string): Promise<T> {
+  let p = inflight.get(path);
+  if (!p) {
+    p = api<T>(path).finally(() => inflight.delete(path));
+    inflight.set(path, p);
+  }
+  return p as Promise<T>;
+}
+
+export function useLive<T>(path: string | null, eventType?: string, opts?: { socket?: boolean; poll?: boolean }) {
+  const socket = opts?.socket ?? true;
+  const poll = opts?.poll ?? true;
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState('');
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const seq = useRef(0);
   const load = useCallback(async () => {
     if (!path) return;
+    const id = ++seq.current;
     try {
-      setData(await api<T>(path));
+      const res = await sharedGet<T>(path);
+      if (id !== seq.current) return;
+      setData(res);
       setError('');
     } catch (e) {
-      setError((e as Error).message);
+      if (id === seq.current) setError((e as Error).message);
     }
   }, [path]);
   useEffect(() => {
+    setData(null);
     load();
-    const id = setInterval(load, 30_000);
+    const id = poll ? setInterval(load, 30_000) : undefined;
     return () => { clearInterval(id); clearTimeout(timer.current); };
-  }, [load]);
+  }, [load, poll]);
   useSocket((msg) => {
-    if (!path || (eventType ? msg.type !== eventType : msg.type === 'reply')) return;
+    if (!socket || !path || (eventType ? msg.type !== eventType : msg.type === 'reply')) return;
     clearTimeout(timer.current);
     timer.current = setTimeout(load, 300);
   });
@@ -132,7 +153,7 @@ export function useLive<T>(path: string | null, eventType?: string) {
 }
 
 export const fmtTime = (v: string | number | null) =>
-  v === null ? '—' : new Date(v).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
+  v === null ? '—' : new Date(v).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' });
 
 export function fmtAgo(v: string | null) {
   if (!v) return '—';
@@ -151,3 +172,17 @@ export function fmtEta(bin: Bin) {
 }
 
 export const fmtPct = (v: number | null) => (v === null ? '—' : `${Math.round(v)}%`);
+
+// Mức đầy: chưa có số đo hoặc đang chờ số đo mới sau khi thu gom thì không hiện 0% giả
+export const fmtFill = (bin: Pick<Bin, 'fill_pct' | 'awaiting_reading'>) =>
+  bin.awaiting_reading ? 'Chờ số đo mới' : fmtPct(bin.fill_pct);
+
+export const fmtDistance = (m: number) => (m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`);
+
+export function fmtDuration(s: number) {
+  const min = Math.round(s / 60);
+  return min < 60 ? `${Math.max(min, 1)} phút` : `${Math.floor(min / 60)} giờ ${min % 60} phút`;
+}
+
+export const fmtDate = (v: string | number | null) =>
+  v === null ? '—' : new Date(v).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Ho_Chi_Minh' });
