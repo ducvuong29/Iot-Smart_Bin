@@ -8,7 +8,6 @@ import { ProfileActivity } from '@/components/ProfileActivity';
 import { ProfileConfig } from '@/components/ProfileConfig';
 import { ProfileMap } from '@/components/ProfileMap';
 import { ProfilePhoto } from '@/components/ProfilePhoto';
-import { QrCode } from '@/components/QrCode';
 import { FillBar, PendingBadge, Shell, SourceBadge, StateBadge } from '@/components/Shell';
 import { api, type Bin, type CollectionRow, fmtAgo, fmtFill, fmtTime, getUser, METHOD_LABEL, type Role, useLive } from '@/lib/api';
 
@@ -50,6 +49,7 @@ function BinDetail() {
       <h1>{bin.name} <span className="muted">({bin.code})</span> <StateBadge state={bin.state} /> <SourceBadge source={bin.source} /></h1>
       <div className="grid">
         <div className="card">
+          <h2>Thông tin thùng</h2>
           <ProfilePhoto binId={bin.id} hasPhoto={bin.has_photo} alt={`Ảnh thùng ${bin.name}`} />
           <dl style={{ marginTop: 12 }}>
             <dt>Địa chỉ</dt><dd>{bin.address ?? '—'}</dd>
@@ -81,13 +81,9 @@ function BinDetail() {
           <h2>Dự báo đầy</h2>
           <ForecastCard forecast={bin.forecast} fullPct={bin.full_pct} />
         </div>
-        <div className="card">
-          <h2>Mã QR</h2>
-          <QrCode code={bin.code} name={bin.name} />
-        </div>
       </div>
       <div className="card">
-        <div className="row" style={{ justifyContent: 'space-between' }}>
+        <div className="card-head">
           <h2>Lịch sử mức đầy</h2>
           <div className="segmented" role="group" aria-label="Khoảng thời gian">
             {RANGES.map((r) => (
@@ -96,15 +92,15 @@ function BinDetail() {
           </div>
         </div>
         {history && <FillChart points={history.points} collections={history.collections} warn={bin.warn_pct} full={bin.full_pct} hours={hours} />}
-        <p className="muted">Nét đứt vàng/đỏ: ngưỡng sắp đầy/đầy. Vạch xanh dương: lần thu gom. Chấm cam: mẫu nghi ngờ.</p>
+        <p className="muted">Nét đứt vàng/đỏ: ngưỡng sắp đầy/đầy · Vạch xanh dương: lần thu gom · Chấm cam: mẫu nghi ngờ</p>
       </div>
       <div className="card">
         <h2>Các lần thu gom</h2>
-        {!history?.collections.length && <p className="muted">Chưa có trong khoảng thời gian này.</p>}
+        {!history?.collections.length && <p className="muted">Chưa có trong khoảng thời gian này</p>}
         <table>
           <tbody>
             {[...(history?.collections ?? [])].reverse().map((c) => (
-              <tr key={c.id}><td>{fmtTime(c.collected_at)}</td><td>{(c.methods?.length ? c.methods : [c.method]).map((m) => METHOD_LABEL[m] ?? m).join(', ')}</td>
+              <tr key={c.id}><td className="nowrap">{fmtTime(c.collected_at)}</td><td>{(c.methods?.length ? c.methods : [c.method]).map((m) => METHOD_LABEL[m] ?? m).join(', ')}</td>
                 <td>{c.fill_before === null ? '—' : `${Math.round(c.fill_before)}%`} → {c.verification === 'PENDING' ? <PendingBadge kind="verify" /> : c.fill_after === null ? '—' : `${Math.round(c.fill_after)}%`}</td>
                 <td>{c.actor_name ?? ''}</td></tr>
             ))}

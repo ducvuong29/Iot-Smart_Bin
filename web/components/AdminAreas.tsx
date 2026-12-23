@@ -41,12 +41,12 @@ export function AdminAreas({ areas, onChanged }: { areas: Area[]; onChanged: () 
         </div>
       </form>
       <div className="table-box" style={{ marginTop: 12 }}>
-        <table>
+        <table className="wide">
           <thead><tr><th>Khu vực</th><th>Mô tả</th><th>Số thùng</th><th></th></tr></thead>
           <tbody>
             {areas.map((a) => (
-              <tr key={a.id}><td>{a.name}</td><td>{a.description || '—'}</td><td>{a.bin_count}</td>
-                <td><button onClick={() => setEditing(a)}>Sửa</button></td></tr>
+              <tr key={a.id}><td className="w-name">{a.name}</td><td className="w-addr">{a.description || '—'}</td><td className="num">{a.bin_count}</td>
+                <td><div className="row actions"><button onClick={() => setEditing(a)}>Sửa</button></div></td></tr>
             ))}
           </tbody>
         </table>

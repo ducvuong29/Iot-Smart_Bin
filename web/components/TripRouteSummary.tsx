@@ -2,16 +2,22 @@
 import { fmtDistance, fmtDuration, type ModeMetrics, type PlanResponse, type RouteMode, type Trip } from '@/lib/api';
 
 export const TRIP_STATUS: Record<Trip['status'], string> = {
-  PLANNED: '◌ Đã lập', IN_PROGRESS: '▶ Đang thực hiện', COMPLETED: '✓ Hoàn thành', CANCELLED: '✕ Đã huỷ',
+  PLANNED: 'Đã lập', IN_PROGRESS: 'Đang thực hiện', COMPLETED: 'Hoàn thành', CANCELLED: 'Đã huỷ',
 };
+const TRIP_DOT: Record<Trip['status'], string> = { PLANNED: 'hollow', IN_PROGRESS: 'on', COMPLETED: 'done', CANCELLED: 'off' };
+
+// Trạng thái chuyến: chấm màu + chữ
+export const TripStatus = ({ status }: { status: Trip['status'] }) => (
+  <span className={`status${status === 'CANCELLED' ? ' dim' : ''}`}><span className={`dot ${TRIP_DOT[status]}`} aria-hidden="true" />{TRIP_STATUS[status]}</span>
+);
 
 export const MODE_LABEL: Record<RouteMode, string> = {
   shortest: 'Ngắn nhất', urgent: 'Khẩn cấp trước', smart: 'Thông minh (cân bằng)',
 };
 export const MODE_HINT: Record<RouteMode, string> = {
-  shortest: 'Tổng quãng đường ngắn nhất qua các thùng đã chọn.',
-  urgent: 'Thùng đầy lâu nhất đi trước, rồi tới thùng sắp đầy; không tối ưu quãng đường.',
-  smart: 'Cân bằng giữa thùng khẩn cấp và quãng đường; có thể dài hơn tuyến ngắn nhất.',
+  shortest: 'Tổng quãng đường ngắn nhất qua các thùng đã chọn',
+  urgent: 'Thùng đầy lâu nhất đi trước, rồi tới thùng sắp đầy; không tối ưu quãng đường',
+  smart: 'Cân bằng giữa thùng khẩn cấp và quãng đường; có thể dài hơn tuyến ngắn nhất',
 };
 const OPTIMALITY: Record<PlanResponse['optimality'], string> = {
   EXACT: 'Thứ tự tối ưu theo ma trận quãng đường (tối đa 15 điểm).',
@@ -33,13 +39,13 @@ export function TripRouteSummary({ plan, name, startLabel, endLabel }: {
   const rows = [startLabel, ...plan.order.map(name), endLabel];
   return (
     <div aria-live="polite">
-      <p style={{ margin: '0 0 6px' }}>
+      <p style={{ margin: '0 0 4px' }}>
         <b>{fmtDistance(plan.distance_m)}</b> · khoảng <b>{fmtDuration(plan.duration_s)}</b> ({plan.vehicle_label}) · {MODE_LABEL[plan.mode]}
       </p>
       <p className="muted" style={{ margin: '0 0 8px' }}>
         <b>{plan.optimality === 'EXACT' ? 'Chính xác' : plan.optimality === 'HEURISTIC' ? 'Ước lượng' : 'Không tối ưu quãng đường'}</b>: {OPTIMALITY[plan.optimality]}
       </p>
-      {plan.warnings.map((w, i) => <p key={i} className="muted" role="note">⚠ {w}</p>)}
+      {plan.warnings.map((w, i) => <p key={i} className="muted" role="note">Lưu ý: {w}</p>)}
       <div className="table-box" style={{ maxHeight: 300 }}>
         <table>
           <thead><tr><th>Thứ tự</th><th>Điểm</th><th>Chặng tới đây</th></tr></thead>

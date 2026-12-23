@@ -23,17 +23,16 @@ export function HeatMapCard({ heat, source }: { heat: Heatmap | null; source: So
     <div className="card">
       <h2>Bản đồ nhiệt thu gom {source !== 'real' && <span className="badge-sim">Mô phỏng</span>}</h2>
       <p className="muted">
-        Màu và độ đậm của vòng tròn tăng theo số {heat?.unit ?? 'lượt thu gom'} tại mỗi điểm (đơn vị: {heat?.unit ?? 'lượt thu gom'}).
-        Chỉ tính lượt có toạ độ lưu lúc thu.
+        Vòng tròn càng đậm càng nhiều {heat?.unit ?? 'lượt thu gom'} tại điểm đó; chỉ tính lượt có toạ độ lưu lúc thu
       </p>
       <BinMap bins={[]} heat={layer} height="clamp(320px, 50vh, 520px)" viewRequest={view} />
       {heat && (
         <ul className="muted" style={{ marginTop: 8 }}>
-          <li>Có toạ độ: {heat.total - heat.missing_location} {heat.unit} tại {heat.points.length} điểm{max > 0 ? `, điểm đông nhất ${max} ${heat.unit}` : ''}.</li>
-          <li>Thiếu vị trí (không vẽ được): {heat.missing_location} {heat.unit}{heat.missing_location > 0 ? '. Bản ghi cũ chưa lưu vị trí lúc thu.' : '.'}</li>
+          <li>Có toạ độ: {heat.total - heat.missing_location} {heat.unit} tại {heat.points.length} điểm{max > 0 ? `, điểm đông nhất ${max} ${heat.unit}` : ''}</li>
+          <li>Thiếu vị trí (không vẽ được): {heat.missing_location} {heat.unit}{heat.missing_location > 0 ? ' (bản ghi cũ chưa lưu vị trí lúc thu)' : ''}</li>
         </ul>
       )}
-      {heat && heat.points.length === 0 && <p role="status">Chưa có lượt thu gom nào có toạ độ trong kỳ này.</p>}
+      {heat && heat.points.length === 0 && <p className="muted" role="status">Chưa có lượt thu gom nào có toạ độ trong kỳ này</p>}
     </div>
   );
 }

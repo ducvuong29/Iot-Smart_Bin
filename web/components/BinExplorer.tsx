@@ -1,10 +1,11 @@
 'use client';
 import Link from 'next/link';
 import { type ComponentProps, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { type Bin, type Depot, fmtFill, SOURCE_LABEL, STATE_ICON, STATE_LABEL, type State, useLive } from '@/lib/api';
+import { type Bin, type Depot, SOURCE_LABEL, STATE_ICON, STATE_LABEL, type State, useLive } from '@/lib/api';
 import { useFilters } from '@/lib/filters';
 import { matchBin } from '@/lib/search.mts';
 import { BinMap } from './BinMap';
+import { FillGauge } from './Shell';
 
 export type BinExplorerProps = {
   mode: 'view' | 'select';
@@ -118,11 +119,11 @@ export function BinExplorer({
           </div>
           {error && <div className="error" role="alert">{error}</div>}
           <div className="muted bx-count" role="status">
-            {rows.length} thùng có vị trí{data === null ? ' (đang tải)' : ''}
+            {rows.length} thùng có vị trí{data === null ? ' · đang tải' : ''}
             {mode === 'select' && <> · đã chọn <b>{selected?.length ?? 0}</b></>}
           </div>
           {mode === 'select' && (selected?.length ?? 0) >= maxSelect && (
-            <div className="muted" role="status"><b>Tối đa {maxSelect} thùng cho một tuyến, hãy bỏ bớt trước khi chọn thêm.</b></div>
+            <div className="muted" role="status"><b>Tối đa {maxSelect} thùng cho một tuyến, bỏ bớt trước khi chọn thêm</b></div>
           )}
         </div>
         <div className="bx-scroll">
@@ -140,7 +141,8 @@ export function BinExplorer({
                     <b className="bx-name">{b.name}</b>
                     <span className="bx-meta">
                       <span className={`badge s-${b.state}`}><span aria-hidden="true">{STATE_ICON[b.state]}</span> {STATE_LABEL[b.state]}</span>
-                      <span className="muted">{b.code} · {fmtFill(b)}{b.source === 'SIMULATED' ? ` · ${SOURCE_LABEL.SIMULATED}` : ''}</span>
+                      <FillGauge bin={b} />
+                      <span className="muted">{b.code}{b.source === 'SIMULATED' ? ` · ${SOURCE_LABEL.SIMULATED}` : ''}</span>
                     </span>
                     {addr && <span className="muted bx-addr" title={addr}>{addr}</span>}
                   </button>
@@ -150,7 +152,7 @@ export function BinExplorer({
             })}
           </ul>
           {rows.length > limit && <button type="button" className="bx-more" onClick={() => setLimit(limit + PAGE)}>Hiện thêm ({rows.length - limit})</button>}
-          {!rows.length && data !== null && <p className="muted">Không có thùng nào khớp.</p>}
+          {!rows.length && data !== null && <p className="muted">Không có thùng nào khớp</p>}
           {missing.length > 0 && (
             <div className="bx-missing">
               <h3>Thiếu vị trí ({missing.length})</h3>
@@ -158,7 +160,7 @@ export function BinExplorer({
               <ul>
                 {missing.map((b) => (
                   <li key={b.id}>
-                    <span><Link href={`/bins/${b.id}`}><b>{b.name}</b></Link> <span className="muted">{b.code} · {STATE_LABEL[b.state]}</span></span>
+                    <span><Link className="name-link" href={`/bins/${b.id}`}>{b.name}</Link> <span className="muted">{b.code} · {STATE_LABEL[b.state]}</span></span>
                     <Link href="/admin" className="bx-link">Đặt vị trí</Link>
                   </li>
                 ))}
@@ -184,28 +186,28 @@ const MAP_H = 'clamp(420px, 68vh, 760px)';
 // Cột danh sách cao bằng hàng nút + bản đồ: ô tìm và chip đứng yên, chỉ danh sách cuộn
 const CSS = `
 .bx { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 16px; align-items: start; }
-.bx-panel { display: flex; flex-direction: column; height: calc(${MAP_H} + 46px); min-height: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
-.bx-head { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-bottom: 1px solid var(--line); background: #fafcfb; }
+.bx-panel { display: flex; flex-direction: column; height: calc(${MAP_H} + 48px); min-height: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.bx-head { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-bottom: 1px solid var(--line); background: #f8f9f9; }
 .bx-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.bx-chips button { padding: 3px 10px; min-height: 30px; border-radius: 999px; font-size: 13px; }
+.bx-chips button { padding: 4px 12px; min-height: 32px; border-radius: 999px; font-size: 13px; }
 .bx-chips button[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
 .bx-count { font-size: 12px; }
-.bx-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 6px; }
+.bx-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 8px; }
 .bx-list, .bx-missing ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-.bx-list li { display: flex; align-items: center; gap: 8px; border: 1px solid transparent; border-radius: 8px; padding: 2px 8px; }
-.bx-list li:hover { background: #f3f7f5; }
+.bx-list li { display: flex; align-items: center; gap: 8px; border: 1px solid transparent; border-radius: 4px; padding: 0 8px; transition: background-color .12s; }
+.bx-list li:hover { background: #f4f6f5; }
 .bx-list li.sel { border-color: var(--primary); background: #e8f3ee; }
 .bx-list li.hl { border-color: var(--focus); background: #eef4fc; }
-.bx-row { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 3px; text-align: left; background: none; border: 0; border-radius: 6px; padding: 6px 0; min-height: 44px; }
-.bx-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bx-meta { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.bx-row { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 4px; text-align: left; background: none; border: 0; border-radius: 4px; padding: 8px 0; min-height: 44px; }
+.bx-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bx-meta { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .bx-meta .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bx-addr { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .bx-link { font-size: 13px; white-space: nowrap; }
-.bx-more { width: 100%; margin-top: 6px; }
+.bx-more { width: 100%; margin-top: 8px; }
 .bx-missing { margin-top: 8px; padding: 8px; border-top: 1px solid var(--line); }
 .bx-missing h3 { font-size: 14px; margin: 0 0 4px; }
-.bx-missing p { margin: 0 0 6px; }
+.bx-missing p { margin: 0 0 8px; }
 .bx-missing li { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 14px; }
 .bx-toggle { display: none; width: 100%; margin-bottom: 8px; }
 @media (max-width: 1000px) { .bx { grid-template-columns: 290px minmax(0, 1fr); } }

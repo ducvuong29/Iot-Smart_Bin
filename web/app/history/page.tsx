@@ -29,7 +29,7 @@ function History() {
 
   return (
     <>
-      <div className="row" style={{ justifyContent: 'space-between' }}>
+      <div className="page-head">
         <h1>Nhật ký thu gom</h1>
         <div className="row">
           <button type="button" disabled={!valid} onClick={() => exportAs('csv')}>Xuất CSV</button>
@@ -39,14 +39,14 @@ function History() {
       </div>
       <HistoryFilters local={local} area={area} source={source} onChange={patch} />
       {(error || msg) && <p className="error" role="alert">{error || msg}</p>}
-      <div className="row" style={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
+      <div className="row history-layout" style={{ alignItems: 'flex-start', flexWrap: 'wrap', gap: 16 }}>
         <div className="card" style={{ flex: '2 1 520px', minWidth: 0 }}>
           <p className="muted" aria-live="polite" style={{ marginTop: 0 }}>
-            {data ? `${data.total} lượt thu gom, từ ${data.period.first_day} đến ${data.period.last_day} (giờ Việt Nam), mới nhất trước.` : 'Đang tải...'}
+            {data ? `${data.total} lượt thu gom, ${data.period.first_day} đến ${data.period.last_day} (giờ Việt Nam), mới nhất trước` : 'Đang tải…'}
           </p>
           <HistoryTable rows={data?.items ?? []} selectedId={picked?.id ?? null} onSelect={setPicked} />
-          {data && data.items.some((r) => r.snapshot === 'LEGACY') && <p className="muted">* Bản ghi cũ thiếu dữ liệu vị trí lúc thu.</p>}
-          <div className="row" style={{ justifyContent: 'space-between' }}>
+          {data && data.items.some((r) => r.snapshot === 'LEGACY') && <p className="muted">* Bản ghi cũ thiếu dữ liệu vị trí lúc thu</p>}
+          <div className="row" style={{ justifyContent: 'space-between', marginTop: 12 }}>
             <label className="row">Số dòng
               <select style={{ width: 'auto' }} value={local.size} onChange={(e) => patch({ size: Number(e.target.value) })}>
                 {[25, 50, 100, 200].map((n) => <option key={n} value={n}>{n}</option>)}
@@ -55,7 +55,7 @@ function History() {
             <Pager page={local.page} pageSize={local.size} total={data?.total ?? 0} onPage={(p) => patch({ page: p })} />
           </div>
         </div>
-        {picked && <div style={{ flex: '1 1 300px', minWidth: 0 }}><HistoryDetail row={picked} onClose={() => setPicked(null)} /></div>}
+        {picked && <div className="history-detail" style={{ flex: '1 1 320px', minWidth: 0 }}><HistoryDetail row={picked} onClose={() => setPicked(null)} /></div>}
       </div>
     </>
   );
@@ -64,7 +64,7 @@ function History() {
 export default function Page() {
   return (
     <Shell adminOnly>
-      <Suspense fallback={<p className="muted">Đang tải...</p>}><History /></Suspense>
+      <Suspense fallback={<p className="muted">Đang tải…</p>}><History /></Suspense>
     </Shell>
   );
 }

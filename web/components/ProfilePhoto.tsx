@@ -15,7 +15,7 @@ export function ProfilePhoto({ binId, hasPhoto, alt, path }: { binId: number; ha
       .catch(() => {});
     return () => { cancelled = true; if (url) URL.revokeObjectURL(url); };
   }, [binId, hasPhoto, path]);
-  if (!hasPhoto) return <p className="muted">Chưa có ảnh thùng.</p>;
+  if (!hasPhoto) return <p className="muted">Chưa có ảnh thùng</p>;
   if (!src) return <p className="muted">Đang tải ảnh…</p>;
   // eslint-disable-next-line @next/next/no-img-element
   return <img src={src} alt={alt} style={{ width: '100%', maxHeight: 280, objectFit: 'cover', borderRadius: 8 }} />;

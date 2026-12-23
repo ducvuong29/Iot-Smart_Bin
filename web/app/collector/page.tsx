@@ -17,8 +17,8 @@ function Collector() {
   const [map, setMap] = useState<TripMapState>({ route: null, start: null, end: null, pickMode: false });
   return (
     <>
-      <div className="row" style={{ justifyContent: 'space-between' }}>
-        <h1>Thu gom</h1>
+      <div className="page-head">
+        <h1>Điều phối thu gom</h1>
         <Link href="/trips">Chuyến thu gom</Link>
       </div>
       <FilterBar />

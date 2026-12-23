@@ -33,7 +33,7 @@ export function AdminUsers({ users, onChanged }: { users: UserRow[]; onChanged: 
       <div className="table-box" style={{ marginTop: 12 }}>
         <table>
           <thead><tr><th>Tên</th><th>Email</th><th>Vai trò</th></tr></thead>
-          <tbody>{users.map((u) => <tr key={u.id}><td>{u.name}</td><td>{u.email}</td><td>{ROLE_LABEL[u.role]}</td></tr>)}</tbody>
+          <tbody>{users.map((u) => <tr key={u.id}><td className="w-name">{u.name}</td><td className="nowrap">{u.email}</td><td className="nowrap">{ROLE_LABEL[u.role]}</td></tr>)}</tbody>
         </table>
       </div>
     </div>

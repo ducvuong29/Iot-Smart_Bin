@@ -11,18 +11,18 @@ export function HistoryDetail({ row: r, onClose }: { row: CollectionRow; onClose
   const hasPin = r.lat !== null && r.lng !== null;
   return (
     <section className="card" aria-label="Chi tiết lượt thu gom" style={{ margin: 0 }}>
-      <div className="row" style={{ justifyContent: 'space-between' }}>
-        <h2 style={{ margin: 0 }}>Lượt thu gom #{r.id}</h2>
+      <div className="card-head">
+        <h2>Lượt thu gom #{r.id}</h2>
         <button type="button" onClick={onClose}>Đóng</button>
       </div>
       {r.snapshot === 'LEGACY' && (
-        <p className="badge-sim" role="note" style={{ marginTop: 10 }}>
+        <p className="note-sim" role="note">
           Bản ghi cũ thiếu dữ liệu vị trí lúc thu: khu vực hiển thị theo thông tin hiện tại của thùng, địa chỉ và ghim có thể không đúng thời điểm đó.
         </p>
       )}
       <dl style={{ marginTop: 12 }}>
         <dt>Thời điểm</dt><dd>{fmtVn(r.collected_at)} (giờ Việt Nam)</dd>
-        <dt>Thùng</dt><dd><Link href={`/bins/${r.bin_id}`}>{r.bin_code} - {r.bin_name}</Link> <SourceBadge source={r.source} /></dd>
+        <dt>Thùng</dt><dd><Link className="name-link" href={`/bins/${r.bin_id}`}>{r.bin_code} - {r.bin_name}</Link> <SourceBadge source={r.source} /></dd>
         <dt>Khu vực (lúc thu)</dt><dd>{r.area_name ?? 'Chưa gán khu vực'}</dd>
         <dt>Địa chỉ (lúc thu)</dt><dd>{r.address ?? (r.snapshot === 'LEGACY' ? 'Không có dữ liệu' : 'Chưa có địa chỉ')}</dd>
         <dt>Ghim</dt>

@@ -25,7 +25,7 @@ async function pendingStop(binId: number) {
   return null;
 }
 
-// Mã thùng bất biến nên QR vẫn đúng sau khi đổi tên. Tra theo mã rồi hiển thị theo quyền; QR không cấp quyền xác nhận.
+// Mã thùng bất biến nên liên kết vẫn đúng sau khi đổi tên. Tra theo mã rồi hiển thị theo quyền; liên kết không cấp quyền xác nhận.
 function Resolver() {
   const { code } = useParams<{ code: string }>();
   const router = useRouter();
@@ -73,6 +73,7 @@ function Resolver() {
         </div>
       )}
       <div className="card">
+        <h2>Thông tin thùng</h2>
         <ProfilePhoto binId={bin.id} hasPhoto={bin.has_photo} alt={`Ảnh thùng ${bin.name}`} path={`/lookup/bins/by-code/${encodeURIComponent(bin.code)}/photo`} />
         <dl style={{ marginTop: 12 }}>
           <dt>Địa chỉ</dt><dd>{bin.address ?? '—'}</dd>

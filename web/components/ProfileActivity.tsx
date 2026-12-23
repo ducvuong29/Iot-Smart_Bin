@@ -18,10 +18,10 @@ export function ProfileActivity({ binId }: { binId: number }) {
     <div className="card">
       <h2>Cảnh báo và phản ánh</h2>
       <h3>Cảnh báo cảm biến đang mở</h3>
-      {!mine.length && <p className="muted">Không có.</p>}
+      {!mine.length && <p className="muted">Không có</p>}
       <ul>{mine.map((a) => <li key={a.id}>{ALERT_LABEL[a.type] ?? a.type} · {fmtTime(a.created_at)}{a.detail ? ` · ${a.detail}` : ''}</li>)}</ul>
       <h3>Phản ánh chưa hoàn thành</h3>
-      {!open.length && <p className="muted">Không có.</p>}
+      {!open.length && <p className="muted">Không có</p>}
       <ul>
         {open.map((i) => (
           <li key={i.id}>{TYPE[i.type]} · {STATUS[i.status]} · {fmtTime(i.created_at)}{i.description ? ` · ${i.description}` : ''}</li>

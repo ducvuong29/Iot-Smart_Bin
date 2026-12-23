@@ -149,7 +149,7 @@ export function AdminBinForm({ bin, areas, onSaved, onCancel }: { bin: Bin | nul
         <button className="primary" disabled={saving}>{saving ? 'Đang lưu…' : bin ? 'Lưu thông tin' : 'Thêm thùng'}</button>
         <button type="button" onClick={onCancel} disabled={saving}>Huỷ</button>
       </div>
-      {!bin && <p className="muted">Thùng mới dùng cấu hình thiết bị mặc định; chỉnh ở nhóm &quot;Cấu hình thiết bị&quot; sau khi thêm.</p>}
+      {!bin && <p className="muted">Thùng mới dùng cấu hình thiết bị mặc định; chỉnh ở nhóm &quot;Cấu hình thiết bị&quot; sau khi thêm</p>}
     </form>
   );
 }

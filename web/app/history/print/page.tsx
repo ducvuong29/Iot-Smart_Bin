@@ -11,7 +11,7 @@ type Exported = { rows: CollectionRow[]; total: number; truncated: boolean };
 // Ẩn thanh điều hướng và nút khi in; người dùng chọn "Lưu thành PDF" trong hộp thoại in của trình duyệt
 const PRINT_CSS = `@media print {
   .sidenav, .mobilebar, .scrim, .no-print { display: none !important; }
-  main { margin: 0 !important; padding: 0 !important; }
+  main { margin: 0 !important; padding: 0 !important; } .page { padding: 0 !important; max-width: none !important; }
   .print-table { font-size: 11px; } .print-table th, .print-table td { padding: 3px 5px; border: 1px solid #999; }
   .print-table tr { break-inside: avoid; } .print-table thead { display: table-header-group; }
 }`;
@@ -26,7 +26,7 @@ function Print() {
   return (
     <>
       <style>{PRINT_CSS}</style>
-      <div className="row no-print" style={{ justifyContent: 'space-between' }}>
+      <div className="page-head no-print">
         <h1>In nhật ký thu gom</h1>
         <div className="row">
           <Link className="btn" href={`/history?${fullQs}`}>Quay lại nhật ký</Link>
@@ -36,8 +36,8 @@ function Print() {
       <p className="muted no-print">Bấm "In / Lưu PDF", rồi chọn "Lưu thành PDF" ở mục máy in trong hộp thoại của trình duyệt.</p>
       {error && <p className="error" role="alert">{error}</p>}
       {!valid && <p className="error" role="alert">Khoảng ngày tùy chọn chưa hợp lệ.</p>}
-      <h2 style={{ marginBottom: 4 }}>Nhật ký thu gom rác</h2>
-      <p style={{ marginTop: 0 }}>
+      <h2>Nhật ký thu gom rác</h2>
+      <p>
         Thời gian: {describePeriod(local)} (giờ Việt Nam). Khu vực: {area === null ? 'Toàn Hà Nội' : area === 'none' ? 'Chưa gán khu vực' : (areas?.find((a) => a.id === area)?.name ?? `mã ${area}`)}.
         Nguồn: {source === 'real' ? 'Thật' : source === 'sim' ? 'Mô phỏng' : 'Cả hai'}.
         {local.bin && ` Thùng: ${rows[0]?.bin_code ?? `#${local.bin}`}.`}
@@ -54,7 +54,7 @@ function Print() {
           {' '}để lấy đủ dữ liệu.
         </p>
       )}
-      <table className="print-table">
+      <div className="scroll"><table className="print-table">
         <thead>
           <tr><th>Thời điểm</th><th>Mã thùng</th><th>Tên thùng</th><th>Khu vực</th><th>Địa chỉ</th><th>Phương thức</th><th>Người thực hiện</th><th>Trước</th><th>Sau</th><th>Nguồn</th></tr>
         </thead>
@@ -73,7 +73,7 @@ function Print() {
           ))}
           {data && rows.length === 0 && <tr><td colSpan={10}>Không có lượt thu gom nào trong bộ lọc này.</td></tr>}
         </tbody>
-      </table>
+      </table></div>
     </>
   );
 }

@@ -23,6 +23,7 @@ export function CampusMap({ bins, height = 360, fitKey = '', route = null, start
   const routeLayer = useRef<LayerGroup | null>(null);
   const placeLayer = useRef<LayerGroup | null>(null);
   const buildings = useRef<Polygon[]>([]);
+  const resize = useRef<ResizeObserver | null>(null);
   const [ready, setReady] = useState(false);
   const [place, setPlace] = useState('');
   const pick = useRef(onPick);
@@ -76,10 +77,14 @@ export function CampusMap({ bins, height = 360, fitKey = '', route = null, start
       map.current.on('click', ({ latlng: { lat, lng } }) => {
         if (isOnCampus(lat, lng)) pick.current?.({ lat, lng });
       });
+      // Khung bản đồ đổi bề rộng sau khi bố cục ổn định (cột nhiệm vụ tải xong): vẽ lại lưới ô bản đồ cho đủ khung
+      resize.current = new ResizeObserver(() => campusMap.invalidateSize());
+      resize.current.observe(box.current);
       setReady(true);
     });
     return () => {
       cancelled = true;
+      resize.current?.disconnect();
       map.current?.remove();
       map.current = null;
     };

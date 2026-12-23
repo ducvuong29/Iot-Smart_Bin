@@ -26,7 +26,7 @@ export default function LoginPage() {
 
   return (
     <main className="login card">
-      <h1>♻ Smart Waste</h1>
+      <h1>Smart Bin</h1>
       <form onSubmit={submit}>
         <label>Email<input name="email" type="email" required autoComplete="username" /></label>
         <label>Mật khẩu<input name="password" type="password" required autoComplete="current-password" /></label>

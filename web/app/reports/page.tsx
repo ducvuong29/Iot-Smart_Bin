@@ -22,7 +22,7 @@ function Stat({ label, value, note }: { label: string; value: string; note?: str
   return (
     <div className="card" style={{ marginBottom: 0 }}>
       <div className="muted">{label}</div>
-      <div style={{ fontSize: 26, fontWeight: 700 }}>{value}</div>
+      <div className="stat-num">{value}</div>
       {note && <div className="muted">{note}</div>}
     </div>
   );
@@ -84,7 +84,7 @@ function Reports() {
 
   return (
     <>
-      <div className="row" style={{ justifyContent: 'space-between' }}>
+      <div className="page-head">
         <h1>Thống kê thu gom {sim && <span className="badge-sim">Mô phỏng</span>}</h1>
         <ReportExport query={qs} />
       </div>
@@ -109,10 +109,10 @@ function Reports() {
       {s && (
         <>
           <p className="muted">Kỳ: {s.period.first_day} đến {s.period.last_day} ({s.period.days} ngày, giờ Việt Nam). Kỳ trước: {s.previous.first_day} đến {s.previous.last_day}.</p>
-          <div className="grid" style={{ marginBottom: 16 }}>
+          <div className="grid">
             <Stat label="Lượt thu gom" value={`${s.totals.events}`}
               note={`${s.totals.bins_with_events} thùng${filters.source === 'both' ? ` · Thật ${s.totals.by_source.REAL}, ${SOURCE_LABEL.SIMULATED} ${s.totals.by_source.SIMULATED}` : ''}`} />
-            <Stat label="So với kỳ trước" value={delta === null || delta === undefined ? '—' : `${delta > 0 ? '▲ +' : delta < 0 ? '▼ ' : ''}${nf(delta)}%`}
+            <Stat label="So với kỳ trước" value={delta === null || delta === undefined ? '—' : `${delta > 0 ? '+' : ''}${nf(delta)}%`}
               note={delta === null || delta === undefined ? 'Kỳ trước không có lượt nào nên không so sánh được' : `Kỳ trước: ${s.totals.previous_events} lượt`} />
             <Stat label="Mức đầy trung bình trước khi thu" value={s.fill_before.avg === null ? '—' : `${nf(s.fill_before.avg)}%`}
               note={s.fill_before.samples === 0 ? 'Chưa có lượt nào ghi mức đầy trước khi thu' : `Dựa trên ${s.fill_before.samples} lượt có số đo`} />
@@ -131,25 +131,25 @@ function Reports() {
 
           <div className="grid">
             <div className="card"><h2>Lượt thu gom theo ngày</h2>
-              <p className="muted">Bấm vào cột để xem nhật ký của ngày đó.</p>
+              <p className="muted">Bấm cột để xem nhật ký ngày đó</p>
               <Bars data={perDay} unit="lượt thu gom" ariaLabel="Số lượt thu gom theo ngày" /></div>
             <div className="card"><h2>Lượt thu gom theo giờ trong ngày</h2>
-              <p className="muted">Bấm vào cột để xem nhật ký của giờ đó trong cả kỳ.</p>
+              <p className="muted">Bấm cột để xem nhật ký giờ đó trong cả kỳ</p>
               <Bars data={perHour} unit="lượt thu gom" ariaLabel="Số lượt thu gom theo giờ" /></div>
             <div className="card"><h2>Theo khu vực</h2>
               <Bars data={byArea} unit="lượt thu gom" ariaLabel="Số lượt thu gom theo khu vực" layout="horizontal" /></div>
             <div className="card"><h2>Mức đầy trung bình theo giờ</h2>
-              <p className="muted">Trung bình số đo cảm biến theo giờ trong kỳ; giờ không có số đo bị bỏ trống.</p>
+              <p className="muted">Trung bình số đo theo giờ trong kỳ; giờ không có số đo để trống</p>
               <Bars data={fillHour} unit="% mức đầy" ariaLabel="Mức đầy trung bình theo giờ" decimals={1} /></div>
             <div className="card"><h2>Thùng đầy nhanh nhất (top 10)</h2>
-              <p className="muted">Tính tại thời điểm xem.</p>
-              {s.top_fast.length === 0 ? <p className="muted">Chưa đủ dữ liệu để tính tốc độ đầy.</p> : (
-                <ol>{s.top_fast.slice(0, 10).map((b) => (
-                  <li key={b.bin_id}><Link href={`/b/${b.code}`}>{b.name} ({b.code})</Link>: {nf(b.rate_pct_h)}% mỗi giờ</li>
+              <p className="muted">Tính tại thời điểm xem</p>
+              {s.top_fast.length === 0 ? <p className="muted">Chưa đủ dữ liệu để tính tốc độ đầy</p> : (
+                <ol className="rank-list">{s.top_fast.slice(0, 10).map((b) => (
+                  <li key={b.bin_id}><Link className="name-link" href={`/b/${b.code}`}>{b.name}</Link> <span className="muted">{b.code}</span> <span className="num">{nf(b.rate_pct_h)}%/giờ</span></li>
                 ))}</ol>
               )}</div>
             <div className="card"><h2>Phân bố trạng thái thùng</h2>
-              <p className="muted">Tại thời điểm xem, không phụ thuộc kỳ đã chọn.</p>
+              <p className="muted">Tại thời điểm xem, không phụ thuộc kỳ đã chọn</p>
               <Bars data={states} unit="thùng" ariaLabel="Số thùng theo trạng thái" layout="horizontal" /></div>
           </div>
         </>

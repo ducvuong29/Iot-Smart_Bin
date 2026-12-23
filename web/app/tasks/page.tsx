@@ -70,14 +70,14 @@ function Tasks() {
             <span>Thùng cần thu gom</span>
             {places.some((p) => !p.binId) && <span>Điểm đổ rác</span>}
           </div> : <p className="muted">
-            {role === 'STUDENT' ? 'Vị trí thùng và điểm đổ rác sẽ hiện sau khi bạn nhận việc.' : 'Chưa có nhiệm vụ có vị trí trên bản đồ.'}
+            {role === 'STUDENT' ? 'Vị trí thùng và điểm đổ rác hiện sau khi bạn nhận việc' : 'Chưa có nhiệm vụ có vị trí trên bản đồ'}
           </p>}
         </section>
         <div className="task-queue">
           <h2>{role === 'STUDENT' ? 'Việc của bạn' : 'Danh sách nhiệm vụ'}</h2>
           {error && <p className="error" role="alert">{error}</p>}
-          {!data && !error && <p>Đang tải nhiệm vụ…</p>}
-          {data && !tasks?.length && <p>Chưa có nhiệm vụ thu gom.</p>}
+          {!data && !error && <p className="muted">Đang tải nhiệm vụ…</p>}
+          {data && !tasks?.length && <p className="muted">Chưa có nhiệm vụ thu gom</p>}
           {tasks?.map((task) => <TaskCard key={task.id} task={task} now={now} canClaim={data!.canClaim} reload={reload}
             selected={focus !== undefined && selection?.id === task.id}
             onLocate={locations.has(task.id) ? () => {
@@ -109,7 +109,7 @@ function StudentTools() {
 
   function locate() {
     setMessage('');
-    if (!navigator.geolocation) return setMessage('Trình duyệt không hỗ trợ định vị. Hãy quét mã QR trên thùng hoặc nhập mã thùng.');
+    if (!navigator.geolocation) return setMessage('Trình duyệt không hỗ trợ định vị. Hãy nhập mã thùng.');
     setBusy(true);
     navigator.geolocation.getCurrentPosition(async ({ coords }) => {
       try {
@@ -243,11 +243,11 @@ function TaskCard({ task, now, canClaim, reload, selected, onLocate }: {
       {onLocate && <button type="button" className="task-locate" aria-pressed={selected} onClick={onLocate}>Xem trên bản đồ</button>}
       {task.student_name && role === 'ADMIN' && <p>Sinh viên: {task.student_name}</p>}
       {task.status === 'OFFERED' && <p>
-        {remaining > 0 ? `Còn ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')} để sinh viên nhận việc.`
-          : 'Đã hết thời gian ưu tiên sinh viên.'}
+        {remaining > 0 ? `Còn ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')} để sinh viên nhận việc`
+          : 'Đã hết thời gian ưu tiên sinh viên'}
       </p>}
       {role === 'STUDENT' && task.review_note && <p role="status">Cần gửi lại minh chứng. Nhận xét: {task.review_note}</p>}
-      {task.status === 'REVIEW' && task.submitted_at && <p>Đã nộp lúc {fmtTime(task.submitted_at)}.</p>}
+      {task.status === 'REVIEW' && task.submitted_at && <p>Đã nộp lúc {fmtTime(task.submitted_at)}</p>}
       {(studentClaimed || task.status === 'COLLECTOR') && task.lat !== null && task.lng !== null &&
         <Location lat={task.lat} lng={task.lng}>Vị trí thùng</Location>}
       {studentClaimed && task.drop_point && <Location lat={task.drop_point.lat} lng={task.drop_point.lng}>
@@ -255,7 +255,7 @@ function TaskCard({ task, now, canClaim, reload, selected, onLocate }: {
       </Location>}
       {error && <p className="error" role="alert">{error}</p>}
       {role === 'STUDENT' && task.status === 'OFFERED' && <>
-        {!canClaim && <p>Quản trị viên chưa đặt điểm đổ rác.</p>}
+        {!canClaim && <p className="muted">Quản trị viên chưa đặt điểm đổ rác</p>}
         <button className="primary" disabled={busy || !canClaim || remaining === 0} onClick={() => act('claim')}>Nhận việc</button>
       </>}
       {studentClaimed && <form onSubmit={(e) => { e.preventDefault(); void act('proof', photos); }}>

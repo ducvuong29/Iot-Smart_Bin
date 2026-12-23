@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { type ReactNode, useEffect, useState } from 'react';
 import {
-  type CollectionInbox, getUser, homeFor, logout, ROLE_LABEL, type Role, SOURCE_LABEL, type Source, type State,
+  type Bin, type CollectionInbox, fmtFill, getUser, homeFor, logout, ROLE_LABEL, type Role, SOURCE_LABEL, type Source, type State,
   STATE_ICON, STATE_LABEL, useLive, type User,
 } from '@/lib/api';
 import { AppFilterProvider } from '@/lib/filters';
@@ -54,10 +54,10 @@ export function Shell({ children, adminOnly = false }: { children: ReactNode; ad
           <button type="button" className="menu-btn" aria-expanded={menu} aria-controls="sidenav" onClick={() => setMenu(!menu)}>
             {menu ? 'Đóng' : 'Menu'}
           </button>
-          <strong>Smart Waste Hà Nội</strong>
+          <strong>Smart Bin</strong>
         </header>
         <aside className="sidenav" id="sidenav">
-          <strong className="brand">Smart Waste Hà Nội</strong>
+          <strong className="brand">Smart Bin</strong>
           <nav aria-label="Điều hướng chính">
             {links.map((l) => (
               <Link key={l.href} href={l.href} aria-current={path === l.href ? 'page' : undefined} className={path === l.href ? 'active' : ''}>
@@ -72,7 +72,7 @@ export function Shell({ children, adminOnly = false }: { children: ReactNode; ad
           </div>
         </aside>
         {menu && <div className="scrim" onClick={() => setMenu(false)} aria-hidden="true" />}
-        <main>{children}</main>
+        <main><div className="page">{children}</div></main>
       </div>
     </AppFilterProvider>
   );
@@ -84,19 +84,26 @@ export const StateBadge = ({ state }: { state: State }) => (
 
 // Trạng thái chờ: "Chờ xác minh" (lượt thu chưa có số đo sau) và "Chờ số đo mới" (vừa thu, chưa có số đo)
 export const PendingBadge = ({ kind }: { kind: 'verify' | 'reading' }) => (
-  <span className="badge s-PENDING"><span aria-hidden="true">⏳</span> {kind === 'verify' ? 'Chờ xác minh' : 'Chờ số đo mới'}</span>
+  <span className="badge s-PENDING"><span className="dot hollow" aria-hidden="true" />{kind === 'verify' ? 'Chờ xác minh' : 'Chờ số đo mới'}</span>
 );
 
 export const SourceBadge = ({ source }: { source: Source }) => (
   <span className={`badge src-${source}`}>{SOURCE_LABEL[source]}</span>
 );
 
-export function FillBar({ fill, warn, full }: { fill: number | null; warn: number; full: number }) {
+// Thước mức đầy: thanh màu theo ngưỡng + số %. compact: 56×6 px cho hàng danh sách
+export function FillBar({ fill, warn, full, compact = false }: { fill: number | null; warn: number; full: number; compact?: boolean }) {
   const level = fill === null ? 'UNKNOWN' : fill >= full ? 'FULL' : fill >= warn ? 'WARN' : 'NORMAL';
+  const text = fill === null ? '—' : `${Math.round(fill)}%`;
   return (
-    <div className="fillbar" title={fill === null ? 'Chưa có dữ liệu' : `${Math.round(fill)}%`}>
-      <div className={`fill s-${level}`} style={{ width: `${fill ?? 0}%` }} />
-      <span>{fill === null ? '—' : `${Math.round(fill)}%`}</span>
-    </div>
+    <span className={`fillbar${compact ? ' compact' : ''}`} title={fill === null ? 'Chưa có dữ liệu' : `Mức đầy ${text}`}>
+      <span className="track" aria-hidden="true"><span className={`fill s-${level}`} style={{ width: `${Math.min(100, Math.max(0, fill ?? 0))}%` }} /></span>
+      <span className="pct">{text}</span>
+    </span>
   );
 }
+
+// Mức đầy của một thùng trong danh sách: thước nhỏ, hoặc chữ "Chờ số đo mới" khi vừa thu gom
+export const FillGauge = ({ bin }: { bin: Pick<Bin, 'fill_pct' | 'awaiting_reading' | 'warn_pct' | 'full_pct'> }) => (
+  bin.awaiting_reading ? <span className="muted">{fmtFill(bin)}</span> : <FillBar fill={bin.fill_pct} warn={bin.warn_pct} full={bin.full_pct} compact />
+);

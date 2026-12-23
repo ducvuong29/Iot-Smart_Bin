@@ -46,12 +46,12 @@ export function AdminDepots() {
   return (
     <div className="card">
       <h2>Điểm tập kết</h2>
-      <p className="muted">Nơi các chuyến thu gom kết thúc. Khác với điểm giao rác của nhiệm vụ sinh viên.</p>
+      <p className="muted">Nơi các chuyến thu gom kết thúc, khác với điểm đổ rác của nhiệm vụ sinh viên</p>
       {error && <div className="error" role="alert">{error}</div>}
       <form className="form" onSubmit={save} key={editing?.id ?? 'new'}>
         <label>Tên điểm tập kết<input name="name" required maxLength={100} defaultValue={editing?.name} /></label>
         <label>Địa chỉ (tuỳ chọn)<input name="address" maxLength={200} defaultValue={editing?.address ?? ''} /></label>
-        <div className="muted" role="status">{point ? `Vị trí: ${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}` : 'Chưa chọn vị trí. Bấm vào bản đồ để đặt.'}</div>
+        <div className="muted" role="status">{point ? `Vị trí: ${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}` : 'Chưa chọn vị trí, bấm vào bản đồ để đặt'}</div>
         <div className="row">
           <button className="primary">{editing ? 'Lưu điểm tập kết' : 'Thêm điểm tập kết'}</button>
           {editing && <button type="button" onClick={() => pick(null)}>Huỷ</button>}
@@ -59,20 +59,20 @@ export function AdminDepots() {
       </form>
       <BinMap bins={[]} height={280} pin={point} pickMode onPick={(p) => setPos(p)} viewRequest={view} />
       <div className="table-box" style={{ marginTop: 12 }}>
-        <table>
+        <table className="wide">
           <thead><tr><th>Tên</th><th>Địa chỉ</th><th>Trạng thái</th><th></th></tr></thead>
           <tbody>
             {(data ?? []).map((d) => (
               <tr key={d.id}>
-                <td>{d.name}</td><td>{d.address || '—'}</td><td>{d.active ? 'Đang dùng' : 'Đã ngừng dùng'}</td>
-                <td className="row">
+                <td className="w-name">{d.name}</td><td className="w-addr">{d.address || '—'}</td><td className="nowrap">{d.active ? 'Đang dùng' : 'Đã ngừng dùng'}</td>
+                <td><div className="row actions">
                   <button type="button" onClick={() => pick(d)}>Sửa</button>
                   {d.active ? <button type="button" onClick={() => confirm(`Ngừng dùng ${d.name}?`) && setActive(d, false)}>Ngừng dùng</button>
                     : <button type="button" onClick={() => setActive(d, true)}>Dùng lại</button>}
-                </td>
+                </div></td>
               </tr>
             ))}
-            {data?.length === 0 && <tr><td colSpan={4} className="muted">Chưa có điểm tập kết.</td></tr>}
+            {data?.length === 0 && <tr><td colSpan={4} className="muted">Chưa có điểm tập kết</td></tr>}
           </tbody>
         </table>
       </div>

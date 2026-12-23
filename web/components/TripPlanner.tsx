@@ -142,21 +142,21 @@ export function TripPlanner({ selected, onSelectionChange, onMapChange }: {
   return (
     <div className="card">
       <h2>Lập tuyến thu gom</h2>
-      <p className="muted">Đã chọn <b>{selected.length}</b> thùng (tối đa {caps?.max_stops ?? 98}). Chọn thùng trong danh sách hoặc trên bản đồ.
+      <p className="muted">Đã chọn <b>{selected.length}</b> thùng (tối đa {caps?.max_stops ?? 98}). Chọn thùng trong danh sách hoặc trên bản đồ
         {selected.length > 0 && <> <button type="button" className="link" onClick={() => onSelectionChange([])}>Bỏ chọn tất cả</button></>}</p>
 
       <div className="form" style={{ alignItems: 'start' }}>
-        <div>
+        <div className="planner-col">
           <b>Điểm bắt đầu</b>
-          <div className="row" style={{ margin: '6px 0' }}>
+          <div className="row">
             <button type="button" onClick={useMyLocation}>Dùng vị trí hiện tại</button>
             {placeBtns('start')}
           </div>
           <div className="muted">{start ? start.label : 'Chưa chọn'}</div>
         </div>
-        <div>
+        <div className="planner-col">
           <b>Điểm kết thúc</b>
-          <label style={{ margin: '6px 0' }}>Điểm tập kết
+          <label>Điểm tập kết
             <select value={depotId} onChange={(e) => pickDepot(e.target.value)}>
               <option value="">— chọn điểm tập kết —</option>
               {depots?.filter((d) => d.active).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
@@ -170,8 +170,8 @@ export function TripPlanner({ selected, onSelectionChange, onMapChange }: {
       <fieldset style={{ margin: '12px 0', border: 0, padding: 0 }}>
         <legend><b>Chế độ</b></legend>
         {MODES.map((m) => (
-          <label key={m} style={{ display: 'flex', gap: 8, alignItems: 'start', padding: '4px 0' }}>
-            <input type="radio" name="mode" style={{ width: 'auto', marginTop: 3 }} checked={mode === m} onChange={() => setMode(m)} />
+          <label key={m} className="choice">
+            <input type="radio" name="mode" checked={mode === m} onChange={() => setMode(m)} />
             <span><b>{MODE_LABEL[m]}</b><br /><span className="muted">{MODE_HINT[m]}</span></span>
           </label>
         ))}
@@ -180,19 +180,19 @@ export function TripPlanner({ selected, onSelectionChange, onMapChange }: {
       <fieldset style={{ margin: '12px 0', border: 0, padding: 0 }}>
         <legend><b>Phương tiện</b></legend>
         {vehicles.map((v) => (
-          <label key={v.id} style={{ display: 'flex', gap: 8, alignItems: 'start', padding: '4px 0', opacity: v.available ? 1 : 0.6 }}>
-            <input type="radio" name="vehicle" style={{ width: 'auto', marginTop: 3 }} disabled={!v.available}
+          <label key={v.id} className="choice" style={{ opacity: v.available ? 1 : 0.6 }}>
+            <input type="radio" name="vehicle" disabled={!v.available}
               checked={vehicle === v.id} onChange={() => setVehicle(v.id)} />
-            <span>{v.label}{!v.available && <><br /><span className="muted">{v.reason ?? 'Chưa có dịch vụ chỉ đường cho phương tiện này.'}</span></>}</span>
+            <span>{v.label}{!v.available && <><br /><span className="muted">{v.reason ?? 'Chưa có dịch vụ chỉ đường cho phương tiện này'}</span></>}</span>
           </label>
         ))}
         {!caps && <span className="muted">Đang tải phương tiện…</span>}
-        {chosen && !chosen.available && <p className="error">Phương tiện đã chọn không dùng được.</p>}
+        {chosen && !chosen.available && <p className="error">Phương tiện đã chọn không dùng được</p>}
       </fieldset>
 
       <div className="row">
-        <button className="primary" disabled={!ready || busy} onClick={compute} style={{ minHeight: 44 }}>{busy ? 'Đang tính…' : 'Tính tuyến'}</button>
-        {!ready && <span className="muted">Cần chọn thùng, điểm bắt đầu, điểm kết thúc và phương tiện.</span>}
+        <button className="primary" disabled={!ready || busy} onClick={compute}>{busy ? 'Đang tính…' : 'Tính tuyến'}</button>
+        {!ready && <span className="muted">Cần chọn thùng, điểm bắt đầu, điểm kết thúc và phương tiện</span>}
       </div>
 
       {notice && <div className="error" role="alert">{notice}</div>}
@@ -201,7 +201,7 @@ export function TripPlanner({ selected, onSelectionChange, onMapChange }: {
           {failure.message} Danh sách thùng đã chọn được giữ nguyên.
           {failure.retryable && <> <button type="button" onClick={compute} disabled={busy}>Thử lại</button></>}
           {failure.chunks && (
-            <div style={{ marginTop: 6 }}>
+            <div style={{ marginTop: 8 }}>
               <p style={{ margin: '4px 0' }}>Gợi ý chia thành {failure.chunks.length} chuyến, mỗi chuyến tối đa {caps?.max_stops ?? 98} thùng:</p>
               <div className="row">
                 {failure.chunks.map((c, i) => (
@@ -216,7 +216,7 @@ export function TripPlanner({ selected, onSelectionChange, onMapChange }: {
       {plan && start && end && (
         <div style={{ marginTop: 12 }}>
           <TripRouteSummary plan={plan} name={name} startLabel={start.label} endLabel={end.label} />
-          <div className="row" style={{ marginTop: 10 }}>
+          <div className="row" style={{ marginTop: 12, alignItems: 'flex-end' }}>
             {user?.role === 'ADMIN' && (
               <label>Giao cho
                 <select value={assignee} onChange={(e) => setAssignee(e.target.value)}>
@@ -225,7 +225,7 @@ export function TripPlanner({ selected, onSelectionChange, onMapChange }: {
                 </select>
               </label>
             )}
-            <button className="primary" disabled={busy || plan.order.length === 0} onClick={assign} style={{ minHeight: 44 }}>
+            <button className="primary" disabled={busy || plan.order.length === 0} onClick={assign}>
               {user?.role === 'ADMIN' ? 'Giao chuyến' : 'Tạo chuyến cho tôi'}
             </button>
           </div>

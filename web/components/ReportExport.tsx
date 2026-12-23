@@ -22,8 +22,8 @@ export function ReportExport({ query }: { query: string }) {
   return (
     <div className="row">
       <button type="button" disabled={busy !== null} onClick={() => download('csv')}>{busy === 'csv' ? 'Đang xuất…' : 'Xuất CSV'}</button>
-      <button type="button" disabled={busy !== null} onClick={() => download('xlsx')}>{busy === 'xlsx' ? 'Đang xuất…' : 'Xuất Excel (XLSX)'}</button>
-      <Link href={`/history/print?${query}`} target="_blank">Bản in / PDF</Link>
+      <button type="button" disabled={busy !== null} onClick={() => download('xlsx')}>{busy === 'xlsx' ? 'Đang xuất…' : 'Xuất Excel'}</button>
+      <Link className="btn" href={`/history/print?${query}`} target="_blank">In / Lưu PDF</Link>
       {err && <span role="alert" style={{ color: 'var(--danger)' }}>{err}</span>}
     </div>
   );

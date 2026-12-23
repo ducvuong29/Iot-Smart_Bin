@@ -63,26 +63,26 @@ function Admin() {
       {bin && (
         <div className="card">
           <h2>Cấu hình thiết bị {bin.code}</h2>
-          <p className="muted">Tách riêng khỏi thông tin quản lý: chỉ lưu ở đây mới thay đổi cấu hình gửi xuống thiết bị.</p>
+          <p className="muted">Tách riêng khỏi thông tin quản lý: chỉ lưu ở đây mới gửi cấu hình xuống thiết bị</p>
           <AdminBinConfig bin={bin} onSaved={() => { reloadBins(); }} />
         </div>
       )}
 
       <div className="card">
-        <div className="row" style={{ justifyContent: 'space-between' }}>
+        <div className="card-head">
           <h2>Danh sách thùng</h2>
           {!editing && <button className="primary" onClick={() => setEditing('new')}>Thêm thùng</button>}
         </div>
         <div className="table-box">
-          <table>
+          <table className="wide">
             <thead><tr><th>Mã</th><th>Tên</th><th>Khu vực</th><th>Địa chỉ</th><th>Trạng thái</th><th></th></tr></thead>
             <tbody>
               {bins?.map((b) => (
                 <tr key={b.id} style={{ opacity: b.status === 'HIDDEN' ? 0.5 : 1 }}>
-                  <td>{b.code}</td><td>{b.name}{b.status === 'HIDDEN' && ' (ẩn)'}</td><td>{b.area_name ?? '—'}</td>
-                  <td>{b.address ?? (b.lat === null ? 'Thiếu vị trí' : '—')}</td>
+                  <td className="nowrap">{b.code}</td><td className="w-name">{b.name}{b.status === 'HIDDEN' && ' (ẩn)'}</td><td className="w-name">{b.area_name ?? '—'}</td>
+                  <td className="w-addr">{b.address ?? (b.lat === null ? 'Thiếu vị trí' : '—')}</td>
                   <td><StateBadge state={b.state} /></td>
-                  <td className="row">
+                  <td><div className="row actions">
                     <button onClick={() => { setEditing(b); scrollTo({ top: 0, behavior: 'smooth' }); }}>Sửa</button>
                     <button onClick={() => run(async () => {
                       await api(`/bins/${b.id}/visibility`, { method: 'POST', json: { hidden: b.status === 'ACTIVE' } });
@@ -100,24 +100,24 @@ function Admin() {
                       <button onClick={() => command(b, 'calibrate', 'empty')} title="Thùng rỗng, nắp đóng">Đo mốc rỗng</button>
                       <button onClick={() => command(b, 'calibrate', 'full')} title="Đặt vật phẳng ở vạch đầy, nắp đóng">Đo mốc đầy</button>
                     </>}
-                  </td>
+                  </div></td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-        {!!replies.length && <><h2 style={{ marginTop: 12 }}>Phản hồi từ thiết bị</h2>{replies.map((r) => <div key={r} className="muted">{r}</div>)}</>}
+        {!!replies.length && <><h2 style={{ marginTop: 16 }}>Phản hồi từ thiết bị</h2>{replies.map((r) => <div key={r} className="muted">{r}</div>)}</>}
         {!!deleted?.length && <>
-          <h2 style={{ marginTop: 12 }}>Thùng đã xoá</h2>
-          <table><tbody>{deleted.map((d) => (
+          <h2 style={{ marginTop: 16 }}>Thùng đã xoá</h2>
+          <div className="table-box"><table><tbody>{deleted.map((d) => (
             <tr key={d.id}>
-              <td>{d.code}</td><td>{d.name}</td><td className="muted">xoá lúc {new Date(d.deleted_at).toLocaleString('vi-VN')}</td>
+              <td className="nowrap">{d.code}</td><td>{d.name}</td><td className="muted">Xoá lúc {new Date(d.deleted_at).toLocaleString('vi-VN')}</td>
               <td><button onClick={() => run(async () => {
                 await api(`/bins/${d.id}/restore`, { method: 'POST' });
                 reloadBins(); reloadDeleted();
               })}>Khôi phục</button></td>
             </tr>
-          ))}</tbody></table>
+          ))}</tbody></table></div>
         </>}
       </div>
 

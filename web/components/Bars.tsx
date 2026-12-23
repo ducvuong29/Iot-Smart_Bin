@@ -17,7 +17,7 @@ const nf = (v: number | null, d: number) => v === null ? '—' : v.toLocaleStrin
 
 // Biểu đồ cột SVG thuần, không thư viện. Mỗi cột là liên kết/nút (có nhãn đọc được), kèm bảng văn bản thay thế.
 export function Bars({ data, unit, ariaLabel, onBarClick, layout = 'vertical', decimals = 0 }: BarsProps) {
-  if (data.length === 0) return <p className="muted">Không có dữ liệu.</p>;
+  if (data.length === 0) return <p className="muted">Không có dữ liệu</p>;
   const max = Math.max(1, ...data.map((d) => d.value ?? 0));
   const text = (d: BarDatum) => d.value === null ? `${d.label}: không có số liệu`
     : `${d.label}: ${nf(d.value, decimals)} ${unit}${d.href || onBarClick ? '. Bấm để xem chi tiết' : ''}`;

@@ -42,8 +42,8 @@ export function HistoryFilters({ local, area, source, onChange }: Props) {
           <legend className="muted">Phương thức</legend>
           <div className="row">
             {METHODS.map((m) => (
-              <label key={m} className="row" style={{ gap: 4 }}>
-                <input type="checkbox" style={{ width: 'auto', minHeight: 0 }} checked={local.method.includes(m)}
+              <label key={m} className="check">
+                <input type="checkbox" checked={local.method.includes(m)}
                   onChange={(e) => onChange({ method: e.target.checked ? [...local.method, m] : local.method.filter((x) => x !== m) })} />
                 {METHOD_LABEL[m]}
               </label>

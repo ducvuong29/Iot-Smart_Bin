@@ -192,7 +192,7 @@ export function LocationPicker({ value, onChange, warnings = [], onAcknowledge, 
       <div className="form" style={{ marginTop: 8 }}>
         <label style={{ gridColumn: '1 / -1' }}>Địa chỉ
           <span className="row">
-            <input style={{ flex: 1, minWidth: 200 }} value={value.address} maxLength={300} placeholder="Số nhà, đường, phường, Hà Nội"
+            <input style={{ flex: 1, minWidth: 200, width: 'auto' }} value={value.address} maxLength={300} placeholder="Số nhà, đường, phường, Hà Nội"
               onChange={(e) => onAddress(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); search(); } }} />
             <button type="button" onClick={search} disabled={busy === 'search'}>{busy === 'search' ? 'Đang tìm…' : 'Tìm'}</button>
