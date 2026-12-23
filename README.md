@@ -114,7 +114,7 @@ npm install
 npm start
 ```
 
-Lần đầu chạy, backend tự tạo bảng và tài khoản quản trị. Nếu bảng `bins` trống, [seed.sql](backend/src/seed.sql) thêm 10 thùng mô phỏng ở ba khu vực quanh Bách Khoa, kèm lịch sử đo và các mức đầy khác nhau. Dữ liệu đo tiếp tục cập nhật khi backend kết nối được Mosquitto. Kiểm tra logic phân tích: `npm test`.
+Lần đầu chạy, backend tự tạo bảng và tài khoản quản trị. Nếu bảng `bins` trống, [seed.sql](backend/src/seed.sql) thêm 10 thùng mô phỏng tại các khu trong khuôn viên Bách khoa, kèm lịch sử đo và các mức đầy khác nhau. Dữ liệu đo tiếp tục cập nhật khi backend kết nối được Mosquitto. Kiểm tra logic phân tích: `npm test`.
 
 ### 3.3 Web
 
@@ -141,10 +141,23 @@ Các trang: **Tổng quan** (quản trị) có danh sách thu gom sắp được
 
 ### Thu gom trong khuôn viên HUST
 
-1. Admin vào **Nhiệm vụ** để đặt tên và tọa độ điểm đổ rác quy định. Vào **Quản trị** để tạo tài khoản **Sinh viên** và **Nhân viên thu gom**.
-2. Chỉ thùng đang hoạt động có tọa độ thuộc khuôn viên HUST mới mở nhiệm vụ khi chạm ngưỡng đầy. Để demo, tìm một thùng mô phỏng trong khuôn viên (ví dụ `DEMO-03`) ở danh sách quản trị và bấm **Mô phỏng thùng đầy**. Thao tác này chạy cả khi chưa kết nối MQTT.
-3. Sinh viên xem thông báo trong mục **Nhiệm vụ** và có 5 phút để nhận. Người nhận thấy tọa độ thùng và điểm đổ rác. Hết giờ hoặc sinh viên chuyển việc thì nhân viên thấy nhiệm vụ trong tài khoản của mình.
-4. Sinh viên gửi hai ảnh, một ảnh thùng đã đổ và một ảnh rác ở điểm quy định. Thùng mô phỏng có nút **Chụp ảnh mô phỏng** cho từng ảnh. Admin xem ảnh để duyệt hoặc yêu cầu gửi lại. Sau 5 lượt được duyệt, tài khoản hiển thị 1 điểm rèn luyện mô phỏng.
+**Đăng nhập demo.** Khi khởi tạo database local, backend nạp 10 thùng mô phỏng trong trường và 5 điểm đổ rác mô phỏng. Hai tài khoản demo chỉ được khởi tạo ngoài chế độ production.
+
+| Vai trò | Email | Mật khẩu |
+| --- | --- | --- |
+| Admin | `ADMIN_EMAIL` trong `backend/.env` | `ADMIN_PASSWORD` trong `backend/.env` |
+| Sinh viên | `svien@gmail.com` | `123` |
+| Nhân viên thu gom | `nvien@gmail.com` | `123` |
+
+**Bản đồ.** Các trang **Tổng quan**, **Thu gom** và **Nhiệm vụ** dùng nền OpenStreetMap, có thể chọn tòa nhà để phóng tới vị trí và bấm **Toàn khuôn viên** để quay lại. Bản đồ giới hạn thao tác trong khu vực HUST và che phần ngoài ranh giới. Trên trang **Nhiệm vụ**, bấm **Xem trên bản đồ** để định vị thùng. Chấm đỏ là thùng cần thu gom, chấm xanh là điểm đổ rác. Sinh viên thấy vị trí sau khi nhận việc.
+
+**Luồng demo từ lúc thùng đầy đến khi hoàn tất**
+
+1. **Admin** vào **Nhiệm vụ** để xem 5 điểm đổ rác hoặc cập nhật điểm chính. Vào **Quản trị → Tài khoản** để tạo thêm người dùng. Trong danh sách thùng, chọn một thùng mô phỏng đang hoạt động trong khuôn viên, ví dụ `DEMO-03`, rồi bấm **Mô phỏng thùng đầy**. Thao tác này dùng được khi chưa kết nối MQTT.
+2. **Sinh viên** thấy nhiệm vụ mới trong app khi thùng đang hoạt động trong HUST chạm ngưỡng đầy. Trong **5 phút**, người bấm **Nhận việc** thành công thấy vị trí thùng và điểm đổ rác gần nhất trong danh sách cấu hình.
+3. **Sinh viên** gửi hai ảnh, một ảnh thùng đã đổ và sạch, một ảnh rác đã được đưa đến điểm đổ quy định. Với thùng mô phỏng, dùng **Chụp ảnh mô phỏng** ở từng ô.
+4. **Admin** vào **Nhiệm vụ → Xem hai ảnh minh chứng** để duyệt hoặc ghi lý do yêu cầu gửi lại. Sau 5 lượt được duyệt, tài khoản sinh viên hiển thị **1 điểm rèn luyện mô phỏng**.
+5. **Nhân viên thu gom** nhận nhiệm vụ trong app nếu hết 5 phút chưa có sinh viên nhận, hoặc sinh viên chọn **Chuyển cho nhân viên**. Mở **Nhiệm vụ**, xem vị trí thùng và bấm **Xác nhận đã thu gom** sau khi xử lý.
 
 ### 3.5 Nạp firmware ESP32
 

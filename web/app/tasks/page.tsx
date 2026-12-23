@@ -1,8 +1,8 @@
 'use client';
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { BinMap } from '@/components/BinMap';
 import { Shell } from '@/components/Shell';
-import { api, type CollectionInbox, type CollectionTask, type DropPoint, fmtTime, getUser, useLive } from '@/lib/api';
+import { api, type CollectionInbox, type CollectionTask, type DropPoint, fmtTime, getUser, type Place, useLive } from '@/lib/api';
 import { demoPhoto, PHOTO_LABELS, type Photos, readPhoto } from './photos';
 
 const STATUS: Record<CollectionTask['status'], string> = {
@@ -21,6 +21,25 @@ function Tasks() {
   const role = getUser()?.role;
   const { data, error, reload } = useLive<CollectionInbox>('/collection-tasks', 'collection_tasks_changed');
   const [now, setNow] = useState(Date.now);
+  const [selection, setSelection] = useState<{ id: number } | null>(null);
+  const tasks = data?.tasks;
+  const locations = useMemo(() => {
+    const result = new Map<number, Place[]>();
+    for (const task of tasks ?? []) {
+      if (task.lat === null || task.lng === null || ['APPROVED', 'CANCELLED', 'COLLECTED'].includes(task.status)) continue;
+      const points: Place[] = [{ lat: task.lat, lng: task.lng, label: task.bin_code, binId: task.bin_id }];
+      if (task.drop_point) points.push({ ...task.drop_point, label: task.drop_point.name });
+      result.set(task.id, points);
+    }
+    return result;
+  }, [tasks]);
+  const places = useMemo(() => [...locations.values()].flat().filter((p, i, all) =>
+    all.findIndex((other) => other.lat === p.lat && other.lng === p.lng && other.label === p.label) === i), [locations]);
+  const focused = selection ? locations.get(selection.id) : undefined;
+  const focus = useMemo<Place[] | undefined>(() => focused ? focused.map((point) => ({ ...point })) : undefined,
+    [selection, focused?.[0].lat, focused?.[0].lng, focused?.[1]?.lat, focused?.[1]?.lng]);
+  const mapRef = useRef<HTMLElement>(null);
+  const approved = data?.approved ?? 0;
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -29,18 +48,45 @@ function Tasks() {
 
   return (
     <>
-      <h1>{role === 'STUDENT' ? 'Thu gom rác trong khuôn viên' : 'Nhiệm vụ thu gom'}</h1>
-      {role === 'STUDENT' && <section className="card" aria-label="Điểm rèn luyện">
-        <h2>Điểm rèn luyện mô phỏng</h2>
-        <p><b>{data?.approved ?? 0} lượt đã duyệt</b> · {Math.min(data?.approved ?? 0, 5)}/5 lượt để nhận điểm</p>
-        <progress value={Math.min(data?.approved ?? 0, 5)} max={5} aria-label="Tiến độ nhận điểm rèn luyện" />
-        {(data?.approved ?? 0) >= 5 && <p><strong>Đã nhận 1 điểm rèn luyện mô phỏng.</strong></p>}
-      </section>}
-      {role === 'ADMIN' && data && <DropPointForm key={JSON.stringify(data.dropPoint)} point={data.dropPoint} reload={reload} />}
-      {error && <p className="error" role="alert">{error}</p>}
-      {!data && !error && <p>Đang tải nhiệm vụ…</p>}
-      {data && !data.tasks.length && <p className="card">Chưa có nhiệm vụ thu gom.</p>}
-      {data?.tasks.map((task) => <TaskCard key={task.id} task={task} now={now} canClaim={data.canClaim} reload={reload} />)}
+      <div className="task-page-heading">
+        <h1>{role === 'STUDENT' ? 'Thu gom rác trong khuôn viên' : 'Nhiệm vụ thu gom'}</h1>
+        {role === 'STUDENT' && <section className="task-progress" aria-label="Điểm rèn luyện">
+          <b>{Math.min(approved, 5)}/5 lượt được duyệt</b>
+          <progress value={Math.min(approved, 5)} max={5} aria-label="Tiến độ nhận điểm rèn luyện" />
+          {approved >= 5 && <span>Đã nhận 1 điểm rèn luyện mô phỏng</span>}
+        </section>}
+      </div>
+      <div className="task-workspace">
+        <section className="card task-map-panel" ref={mapRef} aria-label="Bản đồ nhiệm vụ">
+          <h2>Bản đồ khuôn viên HUST</h2>
+          <BinMap bins={[]} places={places} focus={focus} height="clamp(340px, 60vh, 680px)" />
+          {places.length ? <div className="task-map-legend">
+            <span>Thùng cần thu gom</span>
+            {places.some((p) => !p.binId) && <span>Điểm đổ rác</span>}
+          </div> : <p className="muted">
+            {role === 'STUDENT' ? 'Vị trí thùng và điểm đổ rác sẽ hiện sau khi bạn nhận việc.' : 'Chưa có nhiệm vụ có vị trí trên bản đồ.'}
+          </p>}
+        </section>
+        <div className="task-queue">
+          <h2>{role === 'STUDENT' ? 'Việc của bạn' : 'Danh sách nhiệm vụ'}</h2>
+          {error && <p className="error" role="alert">{error}</p>}
+          {!data && !error && <p>Đang tải nhiệm vụ…</p>}
+          {data && !tasks?.length && <p>Chưa có nhiệm vụ thu gom.</p>}
+          {tasks?.map((task) => <TaskCard key={task.id} task={task} now={now} canClaim={data!.canClaim} reload={reload}
+            selected={focus !== undefined && selection?.id === task.id}
+            onLocate={locations.has(task.id) ? () => {
+              setSelection({ id: task.id });
+              mapRef.current?.scrollIntoView({ block: 'nearest' });
+            } : undefined} />)}
+        </div>
+      </div>
+      {role === 'ADMIN' && data && <>
+        <DropPointForm key={JSON.stringify(data.dropPoint)} point={data.dropPoint} reload={reload} />
+        <section className="card">
+          <h2>Các điểm đang dùng</h2>
+          <ul>{data.dropPoints.map(({ id, name, lat, lng }) => <li key={id}>{name} · {lat}, {lng}</li>)}</ul>
+        </section>
+      </>}
     </>
   );
 }
@@ -70,7 +116,7 @@ function DropPointForm({ point, reload }: { point: DropPoint | null; reload: () 
   }
 
   return <section className="card">
-    <h2>Điểm đổ rác quy định</h2>
+    <h2>Điểm đổ rác chính</h2>
     {!point && <p>Thêm điểm đổ rác trong khuôn viên để sinh viên có thể nhận nhiệm vụ.</p>}
     <form onSubmit={submit}>
       <div className="form">
@@ -93,8 +139,9 @@ function DropPointForm({ point, reload }: { point: DropPoint | null; reload: () 
   </section>;
 }
 
-function TaskCard({ task, now, canClaim, reload }: {
+function TaskCard({ task, now, canClaim, reload, selected, onLocate }: {
   task: CollectionTask; now: number; canClaim: boolean; reload: () => Promise<void>;
+  selected: boolean; onLocate?: () => void;
 }) {
   const role = getUser()?.role;
   const [photos, setPhotos] = useState<Photos>({ clean: '', disposal: '' });
@@ -122,11 +169,12 @@ function TaskCard({ task, now, canClaim, reload }: {
   }
 
   return (
-    <article className="card task-card">
+    <article className="task-card" data-selected={selected}>
       <div className="row task-heading">
         <h2>{task.bin_name} <span className="muted">({task.bin_code})</span></h2>
         <span className="task-status">{STATUS[task.status]}</span>
       </div>
+      {onLocate && <button type="button" className="task-locate" aria-pressed={selected} onClick={onLocate}>Xem trên bản đồ</button>}
       {task.student_name && role === 'ADMIN' && <p>Sinh viên: {task.student_name}</p>}
       {task.status === 'OFFERED' && <p>
         {remaining > 0 ? `Còn ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')} để sinh viên nhận việc.`

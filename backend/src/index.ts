@@ -18,11 +18,16 @@ if (process.env.JWT_SECRET!.length < 32 || process.env.JWT_SECRET!.startsWith('D
 }
 
 await initSchema();
-const [{ count }] = await q<{ count: number }>('SELECT count(*)::int AS count FROM users');
-if (count === 0) {
-  await q(`INSERT INTO users (name, email, password_hash, role) VALUES ('Quản trị viên', $1, $2, 'ADMIN')`,
-    [process.env.ADMIN_EMAIL, hashPassword(process.env.ADMIN_PASSWORD!)]);
-  console.log(`Da tao tai khoan quan tri ${process.env.ADMIN_EMAIL}`);
+const [admin] = await q('SELECT id FROM users WHERE lower(email) = lower($1)', [process.env.ADMIN_EMAIL]);
+if (!admin) {
+  await q(`INSERT INTO users (name, email, password_hash, role) VALUES ('Quản trị viên', $1, $2, 'ADMIN')
+    ON CONFLICT (email) DO NOTHING`, [process.env.ADMIN_EMAIL, hashPassword(process.env.ADMIN_PASSWORD!)]);
+}
+if (process.env.NODE_ENV !== 'production') {
+  const [demo] = await q(`SELECT id FROM users WHERE email IN ('svien@gmail.com', 'nvien@gmail.com') LIMIT 1`);
+  if (!demo) await q(`INSERT INTO users (name, email, password_hash, role) VALUES
+    ('Sinh viên demo', 'svien@gmail.com', $1, 'STUDENT'), ('Nhân viên demo', 'nvien@gmail.com', $1, 'COLLECTOR')
+    ON CONFLICT (email) DO NOTHING`, [hashPassword('123')]);
 }
 await loadLastSeen();
 

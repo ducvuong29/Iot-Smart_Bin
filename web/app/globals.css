@@ -76,3 +76,19 @@ button.sort { background: none; border: none; padding: 0; font: inherit; color: 
 .task-photos figcaption { margin-top: 4px; }
 .task-photos img { display: block; width: 100%; max-height: 320px; object-fit: contain; background: #edf0f2; border-radius: 8px; margin-top: 8px; }
 .task-photos button { margin-top: 8px; }
+
+.task-page-heading { display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+.task-page-heading h1 { margin: 0; }
+.task-progress { display: grid; gap: 4px; color: #254943; font-size: 13px; }
+.task-progress progress { width: 100%; accent-color: #17674d; }
+.task-workspace { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 18px; align-items: start; margin-bottom: 16px; }
+.task-map-panel { margin: 0; border-radius: 12px; }
+.task-map-legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; font-size: 13px; }
+.task-map-legend span::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: #a03d27; }
+.task-map-legend span:nth-child(2)::before { background: #17674d; }
+.task-queue { min-width: 0; background: #fff; border: 1px solid #dce3e8; border-radius: 12px; padding: 14px 12px 0; }
+.task-queue > h2, .task-queue > p { margin-inline: 8px; }
+.task-card { border: 1px solid transparent; border-top-color: #e3eaef; padding: 12px 8px; }
+.task-card[data-selected="true"] { background: #eef5fb; border-color: #bacee3; border-radius: 8px; }
+.task-locate { margin-top: 8px; font-size: 13px; color: #174a81; border-color: #b9cde2; }
+@media (max-width: 800px) { .task-workspace { grid-template-columns: minmax(0, 1fr); } }

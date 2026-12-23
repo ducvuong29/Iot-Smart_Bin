@@ -60,11 +60,13 @@ ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
 ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('ADMIN', 'COLLECTOR', 'STUDENT'));
 
 CREATE TABLE IF NOT EXISTS collection_drop_point (
-  id int PRIMARY KEY CHECK (id = 1),
+  id int PRIMARY KEY,
   name text NOT NULL,
   lat double precision NOT NULL,
   lng double precision NOT NULL
 );
+
+ALTER TABLE collection_drop_point DROP CONSTRAINT IF EXISTS collection_drop_point_id_check;
 
 CREATE TABLE IF NOT EXISTS collection_tasks (
   id serial PRIMARY KEY,

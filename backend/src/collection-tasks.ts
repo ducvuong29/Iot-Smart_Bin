@@ -36,7 +36,7 @@ export async function syncCollectionTasks() {
     const expired = await c.query(`UPDATE collection_tasks SET status = 'COLLECTOR'
       WHERE status = 'OFFERED' AND offer_until <= clock_timestamp()`);
     const opened = await c.query(`
-      INSERT INTO collection_tasks (bin_id) SELECT unnest($1::int[])
+      INSERT INTO collection_tasks (bin_id, status) SELECT unnest($1::int[]), 'OFFERED'
       ON CONFLICT (bin_id) WHERE status IN ('OFFERED','CLAIMED','REVIEW','COLLECTOR') DO NOTHING`,
     [bins.filter((b) => b.offer).map((b) => b.id)]);
     return cancelled.rowCount || expired.rowCount || opened.rowCount;
@@ -58,11 +58,11 @@ taskApi.get('/', async (_req, res) => {
        OR ($1 = 'COLLECTOR' AND t.status = 'COLLECTOR' AND b.status = 'ACTIVE')
        OR ($1 = 'ADMIN' AND (t.status IN ('OFFERED','CLAIMED','REVIEW') OR (t.status = 'COLLECTOR' AND b.status = 'ACTIVE')))
     ORDER BY (t.status = 'REVIEW') DESC, (t.status IN ('OFFERED','CLAIMED','COLLECTOR')) DESC, t.id DESC LIMIT 100`, [role, id]);
-  const [point] = await q('SELECT name, lat, lng FROM collection_drop_point');
+  const points = await q('SELECT id, name, lat, lng FROM collection_drop_point ORDER BY id');
   const approved = role === 'STUDENT'
     ? (await q<{ count: number }>(`SELECT count(*)::int AS count FROM collection_tasks WHERE student_id = $1 AND status = 'APPROVED'`, [id]))[0].count
     : 0;
-  res.json({ tasks, approved, dropPoint: role === 'ADMIN' ? point ?? null : null, canClaim: Boolean(point) });
+  res.json({ tasks, approved, dropPoint: role === 'ADMIN' ? points[0] ?? null : null, dropPoints: role === 'ADMIN' ? points : [], canClaim: points.length > 0 });
 });
 
 taskApi.put('/drop-point', requireAuth('ADMIN'), async (req, res) => {
@@ -79,7 +79,10 @@ taskApi.post('/:id/claim', requireAuth('STUDENT'), async (req, res) => {
   const [task] = await q(`
     UPDATE collection_tasks t SET status = 'CLAIMED', student_id = $2,
       drop_point = jsonb_build_object('name', d.name, 'lat', d.lat, 'lng', d.lng)
-    FROM collection_drop_point d, bins b
+    FROM bins b CROSS JOIN LATERAL (
+      SELECT name, lat, lng FROM collection_drop_point
+      ORDER BY power(lat - b.lat, 2) + power((lng - b.lng) * cos(radians(b.lat)), 2), id LIMIT 1
+    ) d
     WHERE t.id = $1 AND t.bin_id = b.id AND b.status = 'ACTIVE'
       AND t.status = 'OFFERED' AND t.offer_until > clock_timestamp() RETURNING t.id`,
   [taskId(req.params.id), res.locals.user.id]);

@@ -31,7 +31,7 @@ export type CollectionTask = {
   student_name: string | null; drop_point: DropPoint | null; lat: number | null; lng: number | null;
 };
 export type CollectionInbox = {
-  tasks: CollectionTask[]; approved: number; dropPoint: DropPoint | null; canClaim: boolean;
+  tasks: CollectionTask[]; approved: number; dropPoint: DropPoint | null; dropPoints: (DropPoint & { id: number })[]; canClaim: boolean;
 };
 
 export const ROLE_LABEL: Record<User['role'], string> = {

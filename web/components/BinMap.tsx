@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Map as LeafletMap, LayerGroup, Polygon } from 'leaflet';
 import { type Bin, fmtPct, type Place, type RoutePlan, STATE_LABEL } from '@/lib/api';
-import { campusBoundary, campusPlaces } from '@/lib/campus';
+import { campusBoundary, campusPlaces, isOnCampus } from '@/lib/campus';
 
 const COLOR = { FULL: '#d64545', WARN: '#e0a100', NORMAL: '#2f9e44', UNKNOWN: '#868e96', OFFLINE: '#495057' };
 const escape = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -11,14 +11,16 @@ const campusExtent = campusBoundary.flat();
 // Bản đồ OpenStreetMap (cần Internet để tải nền bản đồ; không có mạng thì các điểm vẫn hiện trên nền trống)
 // fitKey: đổi giá trị (vd. khu vực đang lọc) thì bản đồ tự căn lại theo các thùng đang hiện
 // route: tô tuyến lên đường và đánh số thùng theo thứ tự đi; onPick: có thì bấm bản đồ sẽ trả về tọa độ
-export function BinMap({ bins, height = 360, fitKey = '', route = null, start = null, end = null, onPick }: {
-  bins: Bin[]; height?: number; fitKey?: string; route?: RoutePlan | null; start?: Place | null; end?: Place | null;
+export function BinMap({ bins, height = 360, fitKey = '', route = null, start = null, end = null, places, focus, onPick }: {
+  bins: Bin[]; height?: number | string; fitKey?: string; route?: RoutePlan | null; start?: Place | null; end?: Place | null;
+  places?: Place[]; focus?: Place[];
   onPick?: (p: { lat: number; lng: number }) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<LeafletMap | null>(null);
   const layer = useRef<LayerGroup | null>(null);
   const routeLayer = useRef<LayerGroup | null>(null);
+  const placeLayer = useRef<LayerGroup | null>(null);
   const buildings = useRef<Polygon[]>([]);
   const [ready, setReady] = useState(false);
   const [place, setPlace] = useState('');
@@ -30,12 +32,31 @@ export function BinMap({ bins, height = 360, fitKey = '', route = null, start = 
     let cancelled = false;
     import('leaflet').then((L) => {
       if (cancelled || !box.current || map.current) return;
-      const campusMap = L.map(box.current, { maxZoom: 20 });
+      const bounds = L.latLngBounds(campusExtent);
+      const campusMap = L.map(box.current, { maxZoom: 20, maxBounds: bounds, maxBoundsViscosity: 1 });
       map.current = campusMap;
-      campusMap.fitBounds(campusExtent, { padding: [18, 18], maxZoom: 18 });
+      const padding = L.point(36, 36);
+      const limitZoom = () => {
+        campusMap.setMinZoom(0);
+        campusMap.setMinZoom(Math.min(18, campusMap.getBoundsZoom(bounds, false, padding)));
+      };
+      limitZoom();
+      campusMap.on('resize', limitZoom);
+      campusMap.fitBounds(bounds, { padding: [18, 18], maxZoom: 18 });
       L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxNativeZoom: 19, maxZoom: 20,
+        maxNativeZoom: 19, maxZoom: 20, noWrap: true, bounds,
         attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
+      }).addTo(campusMap);
+      const mask = campusMap.createPane('campusMask');
+      mask.style.zIndex = '645';
+      mask.style.pointerEvents = 'none';
+      const outside = bounds.pad(10);
+      L.polygon([
+        [outside.getNorthWest(), outside.getNorthEast(), outside.getSouthEast(), outside.getSouthWest()],
+        ...campusBoundary.map((ring) => ring.map(([lat, lng]) => L.latLng(lat, lng))),
+      ], {
+        pane: 'campusMask', interactive: false, stroke: false,
+        fillColor: '#e9ecef', fillOpacity: 1, fillRule: 'evenodd',
       }).addTo(campusMap);
       L.polygon(campusBoundary.map((ring) => [ring]), {
         color: '#974330', weight: 2, dashArray: '6 5', fillOpacity: 0, interactive: false,
@@ -50,7 +71,10 @@ export function BinMap({ bins, height = 360, fitKey = '', route = null, start = 
       updateLabels();
       routeLayer.current = L.layerGroup().addTo(map.current); // dưới các điểm thùng
       layer.current = L.layerGroup().addTo(map.current);
-      map.current.on('click', (e) => pick.current?.({ lat: e.latlng.lat, lng: e.latlng.lng }));
+      placeLayer.current = L.layerGroup().addTo(map.current);
+      map.current.on('click', ({ latlng: { lat, lng } }) => {
+        if (isOnCampus(lat, lng)) pick.current?.({ lat, lng });
+      });
       setReady(true);
     });
     return () => {
@@ -86,6 +110,29 @@ export function BinMap({ bins, height = 360, fitKey = '', route = null, start = 
     return () => { cancelled = true; };
   }, [ready, route, start, end]);
 
+  useEffect(() => {
+    if (!ready || !places) return;
+    let cancelled = false;
+    import('leaflet').then((L) => {
+      if (cancelled || !placeLayer.current) return;
+      const markers = placeLayer.current;
+      markers.clearLayers();
+      for (const p of places) {
+        if (!isOnCampus(p.lat, p.lng)) continue;
+        L.circleMarker([p.lat, p.lng], {
+          radius: 8, color: '#fff', weight: 2, fillColor: p.binId ? '#a03d27' : '#17674d', fillOpacity: 1,
+        }).bindTooltip(escape(p.label), { direction: 'top', offset: [0, -6] }).addTo(markers);
+      }
+    });
+    return () => { cancelled = true; };
+  }, [ready, places]);
+
+  useEffect(() => {
+    if (ready && focus?.length) {
+      map.current?.fitBounds(focus.map(({ lat, lng }) => [lat, lng]), { padding: [45, 45], maxZoom: 19 });
+    }
+  }, [ready, focus]);
+
   useEffect(() => { map.current?.invalidateSize(); }, [height]);
 
   function draw(L: typeof import('leaflet')) {
@@ -93,7 +140,7 @@ export function BinMap({ bins, height = 360, fitKey = '', route = null, start = 
     layer.current.clearLayers();
     const points: [number, number][] = [];
     for (const b of bins) {
-      if (b.lat === null || b.lng === null) continue;
+      if (b.lat === null || b.lng === null || !isOnCampus(b.lat, b.lng)) continue;
       points.push([b.lat, b.lng]);
       const stop = route ? route.order.indexOf(b.id) + 1 : 0;
       const marker = stop
