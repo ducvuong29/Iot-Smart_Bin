@@ -5,6 +5,9 @@ export const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 
 export async function initSchema() {
   await pool.query(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'));
+  await tx(async (client) => {
+    await client.query(readFileSync(new URL('./seed.sql', import.meta.url), 'utf8'));
+  });
 }
 
 export async function q<T = Record<string, any>>(text: string, params: unknown[] = []): Promise<T[]> {

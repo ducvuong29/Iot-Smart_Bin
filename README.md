@@ -114,7 +114,7 @@ npm install
 npm start
 ```
 
-Lần đầu chạy, backend tự tạo bảng và tài khoản quản trị. Kiểm tra logic phân tích: `npm test`.
+Lần đầu chạy, backend tự tạo bảng và tài khoản quản trị. Nếu bảng `bins` trống, [seed.sql](backend/src/seed.sql) thêm 10 thùng mô phỏng ở ba khu vực quanh Bách Khoa, kèm lịch sử đo và các mức đầy khác nhau. Dữ liệu đo tiếp tục cập nhật khi backend kết nối được Mosquitto. Kiểm tra logic phân tích: `npm test`.
 
 ### 3.3 Web
 
