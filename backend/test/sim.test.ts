@@ -35,3 +35,12 @@ test('mô phỏng: lần đầu luôn gửi, đổ rác thì mẫu sau nắp m�
   const after = step(sim, cfg, T0 + 20_000, 30, 10_000, () => 0.5).telemetry;
   assert.ok(after && after.fill_pct! < 6);
 });
+
+test('thùng mô phỏng HUST giữ mức đầy để chờ nhiệm vụ thu gom', () => {
+  const sim = newSim(T0, () => 0.5);
+  sim.fill = 100;
+  const { telemetry, button } = step(sim, cfg, T0 + 10_000, 30, 10_000, () => 0.025, false);
+  assert.equal(button, false);
+  assert.equal(telemetry?.lid_open, false);
+  assert.ok((telemetry?.fill_pct ?? 0) >= cfg.full_pct);
+});

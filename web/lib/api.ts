@@ -21,7 +21,24 @@ export type Alert = {
   id: number; bin_id: number; bin_code: string; bin_name: string; type: string; created_at: string;
   resolved_at: string | null; resolved_by_name: string | null; detail: string | null;
 };
-export type User = { id: number; name: string; role: 'ADMIN' | 'COLLECTOR' };
+export type User = { id: number; name: string; role: 'ADMIN' | 'COLLECTOR' | 'STUDENT' };
+
+export type DropPoint = { name: string; lat: number; lng: number };
+export type CollectionTask = {
+  id: number; bin_id: number; bin_name: string; bin_code: string; source: Bin['source'];
+  status: 'OFFERED' | 'CLAIMED' | 'REVIEW' | 'COLLECTOR' | 'APPROVED' | 'COLLECTED' | 'CANCELLED';
+  offer_until: string; submitted_at: string | null; review_note: string | null;
+  student_name: string | null; drop_point: DropPoint | null; lat: number | null; lng: number | null;
+};
+export type CollectionInbox = {
+  tasks: CollectionTask[]; approved: number; dropPoint: DropPoint | null; canClaim: boolean;
+};
+
+export const ROLE_LABEL: Record<User['role'], string> = {
+  ADMIN: 'Quản trị', COLLECTOR: 'Nhân viên thu gom', STUDENT: 'Sinh viên',
+};
+
+export const homeFor = (role: User['role']) => role === 'ADMIN' ? '/' : role === 'STUDENT' ? '/tasks' : '/collector';
 
 export const STATE_LABEL: Record<State, string> = {
   FULL: 'Đầy', WARN: 'Sắp đầy', NORMAL: 'Bình thường', UNKNOWN: 'Chưa có dữ liệu', OFFLINE: 'Mất kết nối',
@@ -88,7 +105,7 @@ export function useSocket(listener: Listener) {
 }
 
 // Tải dữ liệu và tự làm mới khi có thay đổi (WebSocket), dự phòng 30 s/lần
-export function useLive<T>(path: string | null) {
+export function useLive<T>(path: string | null, eventType?: string) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState('');
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -104,10 +121,10 @@ export function useLive<T>(path: string | null) {
   useEffect(() => {
     load();
     const id = setInterval(load, 30_000);
-    return () => clearInterval(id);
+    return () => { clearInterval(id); clearTimeout(timer.current); };
   }, [load]);
   useSocket((msg) => {
-    if (msg.type === 'reply') return;
+    if (!path || (eventType ? msg.type !== eventType : msg.type === 'reply')) return;
     clearTimeout(timer.current);
     timer.current = setTimeout(load, 300);
   });

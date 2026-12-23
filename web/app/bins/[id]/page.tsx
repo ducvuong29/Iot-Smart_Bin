@@ -22,9 +22,13 @@ function BinDetail() {
   const [message, setMessage] = useState('');
 
   async function collect() {
-    const r = await api<{ created: boolean }>(`/bins/${id}/collections`, { method: 'POST' });
-    setMessage(r.created ? 'Đã ghi nhận thu gom.' : 'Lần thu gom này đã được ghi nhận trước đó.');
-    reload();
+    try {
+      const r = await api<{ created: boolean }>(`/bins/${id}/collections`, { method: 'POST' });
+      setMessage(r.created ? 'Đã ghi nhận thu gom.' : 'Lần thu gom này đã được ghi nhận trước đó.');
+      reload();
+    } catch (e) {
+      setMessage((e as Error).message);
+    }
   }
 
   if (error) return <div className="error">{error}</div>;

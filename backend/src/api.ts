@@ -1,10 +1,12 @@
 // REST API cho web dashboard và giao diện nhân viên
 import express, { type Request, type Response } from 'express';
 import { z } from 'zod';
-import { q } from './db.ts';
+import { q, tx } from './db.ts';
+import { taskApi } from './collection-tasks.ts';
+import { isOnCampus } from '../../web/lib/campus-boundary.mts';
 import { type AuthUser, hashPassword, requireAuth, signToken, verifyPassword } from './auth.ts';
 import { clearConfig, publishConfig, sendCommand } from './mqtt.ts';
-import { type Bin, binSummaries, getBin, priority, recordCollection } from './state.ts';
+import { type Bin, binSummaries, getBin, priority, saveCollection } from './state.ts';
 import { broadcast } from './ws.ts';
 import { simCollected } from './sim.ts';
 import { MAX_STOPS, planRoute } from './route.ts';
@@ -78,6 +80,8 @@ api.post('/auth/login', async (req, res) => {
 
 api.use(requireAuth());
 api.get('/me', (_req, res) => res.json(user(res)));
+api.use('/collection-tasks', taskApi);
+api.use(requireAuth('ADMIN', 'COLLECTOR'));
 
 // ---------- Thùng rác ----------
 api.get('/bins', async (req, res) => {
@@ -178,7 +182,15 @@ api.post('/bins/:id/restore', requireAuth('ADMIN'), async (req, res) => {
 api.post('/bins/:id/collections', async (req, res) => {
   const bin = await getBin(idParam(req));
   if (!bin) return res.status(404).json({ error: 'Không có thùng này' });
-  const result = await recordCollection(bin, 'MANUAL', new Date(), null, null, user(res).id);
+  const result = await tx(async (client) => {
+    await client.query('SELECT pg_advisory_xact_lock(40952, 1)');
+    const pending = await client.query(`SELECT id FROM collection_tasks
+      WHERE bin_id = $1 AND status IN ('OFFERED','CLAIMED','REVIEW','COLLECTOR')`, [bin.id]);
+    if (pending.rowCount) return null;
+    return saveCollection(client, bin, 'MANUAL', new Date(), null, null, user(res).id);
+  });
+  if (!result) return res.status(409).json({ error: 'Thùng này đang có nhiệm vụ. Xem mục Nhiệm vụ thu gom để xử lý.' });
+  broadcast({ type: 'changed', bin_id: bin.id });
   if (bin.source === 'SIMULATED') { simCollected(bin); sendCommand(bin, { cmd: 'collected' }); } // thùng mô phỏng tự về 0%
   res.status(result.created ? 201 : 200).json(result);
 });
@@ -214,7 +226,7 @@ api.post('/route', async (req, res) => {
   const stops = await q<{ id: number; lat: number; lng: number }>(
     `SELECT id, lat, lng FROM bins WHERE id = ANY($1) AND status = 'ACTIVE' AND lat IS NOT NULL AND lng IS NOT NULL ORDER BY id`, [bin_ids]);
   try {
-    res.json(await planRoute(start, end, stops));
+    res.json(await planRoute(start, end, stops.filter((b) => isOnCampus(b.lat, b.lng))));
   } catch (e) {
     console.error('[tim duong]', (e as Error).message);
     res.status(502).json({ error: 'Không tìm được đường: máy chủ bản đồ không phản hồi hoặc có điểm không tới được. Thử lại sau.' });
@@ -329,7 +341,7 @@ api.get('/users', requireAuth('ADMIN'), async (_req, res) => {
 api.post('/users', requireAuth('ADMIN'), async (req, res) => {
   const body = z.object({
     name: z.string().trim().min(1).max(100), email: z.email().max(200),
-    password: z.string().min(8, 'Mật khẩu tối thiểu 8 ký tự').max(200), role: z.enum(['ADMIN', 'COLLECTOR']),
+    password: z.string().min(8, 'Mật khẩu tối thiểu 8 ký tự').max(200), role: z.enum(['ADMIN', 'COLLECTOR', 'STUDENT']),
   }).safeParse(req.body);
   if (!body.success) return res.status(400).json({ error: body.error.issues[0].message });
   try {

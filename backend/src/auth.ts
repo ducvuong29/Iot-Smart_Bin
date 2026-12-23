@@ -2,7 +2,7 @@ import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 
-export type Role = 'ADMIN' | 'COLLECTOR';
+export type Role = 'ADMIN' | 'COLLECTOR' | 'STUDENT';
 export type AuthUser = { id: number; name: string; role: Role };
 
 const secret = () => process.env.JWT_SECRET!;

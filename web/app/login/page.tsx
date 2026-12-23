@@ -1,6 +1,6 @@
 'use client';
 import { type FormEvent, useState } from 'react';
-import { api, type User } from '@/lib/api';
+import { api, homeFor, type User } from '@/lib/api';
 
 export default function LoginPage() {
   const [error, setError] = useState('');
@@ -16,7 +16,7 @@ export default function LoginPage() {
       });
       localStorage.setItem('token', token);
       localStorage.setItem('user', JSON.stringify(user));
-      location.href = user.role === 'ADMIN' ? '/' : '/collector';
+      location.href = homeFor(user.role);
     } catch (err) {
       setError((err as Error).message);
       setBusy(false);

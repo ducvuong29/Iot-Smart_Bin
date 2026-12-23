@@ -65,3 +65,14 @@ button.sort { background: none; border: none; padding: 0; font: inherit; color: 
 .picking .map, .picking .map .leaflet-interactive { cursor: crosshair; }
 .pin span { position: absolute; transform: translate(-50%, 14px); padding: 2px 8px; border-radius: 6px; background: #1c64c4; color: #fff; font-size: 12px; font-weight: 700; white-space: nowrap; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
 .stop-no span { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; border: 2px solid #fff; color: #fff; font-size: 12px; font-weight: 700; box-shadow: 0 1px 3px rgba(0,0,0,.5); }
+
+.task-nav-count { color: #ffe3a3; font-weight: 700; }
+.task-heading { justify-content: space-between; }
+.task-heading h2 { margin: 0; }
+.task-status { background: #eef2fa; color: #263d61; padding: 4px 8px; border-radius: 6px; }
+.task-actions { margin-block: 12px; }
+.task-photos { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); margin: 12px 0; }
+.task-photos figure { margin: 0; }
+.task-photos figcaption { margin-top: 4px; }
+.task-photos img { display: block; width: 100%; max-height: 320px; object-fit: contain; background: #edf0f2; border-radius: 8px; margin-top: 8px; }
+.task-photos button { margin-top: 8px; }

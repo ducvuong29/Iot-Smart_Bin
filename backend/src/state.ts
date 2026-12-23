@@ -1,6 +1,7 @@
 // Logic nghiệp vụ dùng chung cho MQTT và REST: kết nối, cảnh báo, thu gom, tổng hợp trạng thái thùng.
 import type pg from 'pg';
 import { q, tx } from './db.ts';
+import { isOnCampus } from '../../web/lib/campus-boundary.mts';
 import { broadcast } from './ws.ts';
 import {
   type BinState, binState, COLLECTION_MERGE_MS, etaToFull, fillRatePerHour, offlineAfterMs, priorityOrder, routeOrder,
@@ -96,33 +97,39 @@ async function latestOkFill(binId: number) {
 // Một lần thu gom có thể được báo bởi cả nút, ứng dụng và mức đầy giảm: gộp các ghi nhận cách nhau < 10 phút.
 export async function recordCollection(bin: Bin, method: 'AUTO_DETECT' | 'BUTTON' | 'MANUAL', at: Date,
   fillBefore: number | null, fillAfter: number | null, userId: number | null = null) {
-  const result = await tx(async (c: pg.PoolClient) => {
-    await c.query('SELECT pg_advisory_xact_lock($1)', [bin.id]);
-    const near = (await c.query(
-      `SELECT * FROM collection_events WHERE bin_id = $1
-       AND collected_at BETWEEN $2::timestamptz - make_interval(secs => $3::float8 / 1000)
-                            AND $2::timestamptz + make_interval(secs => $3::float8 / 1000)
-       ORDER BY collected_at LIMIT 1`, [bin.id, at, COLLECTION_MERGE_MS])).rows[0];
-    if (near) {
-      if (near.fill_after === null && fillAfter !== null) {
-        await c.query('UPDATE collection_events SET fill_after = $2 WHERE id = $1', [near.id, fillAfter]);
-      }
-      return { event: near, created: false };
-    }
-    const before = fillBefore ?? (await c.query(
-      `SELECT fill_pct FROM telemetry WHERE bin_id = $1 AND quality = 'OK' AND NOT lid_open AND fill_pct IS NOT NULL
-       AND measured_at <= $2 ORDER BY measured_at DESC LIMIT 1`, [bin.id, at])).rows[0]?.fill_pct ?? null;
-    const event = (await c.query(
-      `INSERT INTO collection_events (bin_id, user_id, collected_at, fill_before, fill_after, method)
-       VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`, [bin.id, userId, at, before, fillAfter, method])).rows[0];
-    return { event, created: true };
-  });
+  const result = await tx((client) => saveCollection(client, bin, method, at, fillBefore, fillAfter, userId));
   if (result.created) {
     console.log(`[thu gom] ${bin.code}: ${method}`);
-    await resolveAlerts(bin.id, ['WARN', 'FULL', 'DROP']); // đã có người thu: giảm bất thường trước đó coi như đã xử lý
     broadcast({ type: 'changed', bin_id: bin.id });
   }
   return result;
+}
+
+export async function saveCollection(c: pg.PoolClient, bin: Pick<Bin, 'id'>, method: 'AUTO_DETECT' | 'BUTTON' | 'MANUAL',
+  at: Date, fillBefore: number | null, fillAfter: number | null, userId: number | null, since: Date | null = null) {
+  await c.query('SELECT pg_advisory_xact_lock($1)', [bin.id]);
+  const near = (await c.query(
+    `SELECT * FROM collection_events WHERE bin_id = $1
+     AND collected_at BETWEEN $2::timestamptz - make_interval(secs => $3::float8 / 1000)
+                          AND $2::timestamptz + make_interval(secs => $3::float8 / 1000)
+     AND ($4::timestamptz IS NULL OR collected_at >= $4)
+     ORDER BY collected_at LIMIT 1`, [bin.id, at, COLLECTION_MERGE_MS, since])).rows[0];
+  if (near) {
+    const event = (await c.query(
+      `UPDATE collection_events SET fill_after = COALESCE(fill_after, $2),
+        user_id = CASE WHEN $4 THEN COALESCE($3, user_id) ELSE user_id END WHERE id = $1 RETURNING *`,
+      [near.id, fillAfter, userId, since !== null])).rows[0];
+    return { event, created: false };
+  }
+  const before = fillBefore ?? (await c.query(
+    `SELECT fill_pct FROM telemetry WHERE bin_id = $1 AND quality = 'OK' AND NOT lid_open AND fill_pct IS NOT NULL
+     AND measured_at <= $2 ORDER BY measured_at DESC LIMIT 1`, [bin.id, at])).rows[0]?.fill_pct ?? null;
+  const event = (await c.query(
+    `INSERT INTO collection_events (bin_id, user_id, collected_at, fill_before, fill_after, method)
+     VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`, [bin.id, userId, at, before, fillAfter, method])).rows[0];
+  await c.query(`UPDATE alerts SET resolved_at = now(), resolved_by = $2
+    WHERE bin_id = $1 AND type IN ('WARN', 'FULL', 'DROP') AND resolved_at IS NULL`, [bin.id, userId]);
+  return { event, created: true };
 }
 
 // ---------- Tổng hợp trạng thái ----------
@@ -177,7 +184,7 @@ export async function binSummaries(opts: { includeHidden?: boolean; id?: number 
 }
 
 export async function priority(start: { lat: number; lng: number } | null) {
-  const items = priorityOrder(await binSummaries());
+  const items = priorityOrder((await binSummaries()).filter((b) => isOnCampus(b.lat, b.lng)));
   const route = routeOrder(start, items.filter((b) => b.state === 'FULL' || b.state === 'WARN'));
   return { items, route };
 }

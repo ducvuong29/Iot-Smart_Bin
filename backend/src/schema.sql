@@ -52,9 +52,36 @@ CREATE TABLE IF NOT EXISTS users (
   name text NOT NULL,
   email text NOT NULL UNIQUE,
   password_hash text NOT NULL,
-  role text NOT NULL CHECK (role IN ('ADMIN', 'COLLECTOR')),
+  role text NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('ADMIN', 'COLLECTOR', 'STUDENT'));
+
+CREATE TABLE IF NOT EXISTS collection_drop_point (
+  id int PRIMARY KEY CHECK (id = 1),
+  name text NOT NULL,
+  lat double precision NOT NULL,
+  lng double precision NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS collection_tasks (
+  id serial PRIMARY KEY,
+  bin_id int NOT NULL REFERENCES bins(id),
+  status text NOT NULL CHECK (status IN ('OFFERED', 'CLAIMED', 'REVIEW', 'COLLECTOR', 'APPROVED', 'COLLECTED', 'CANCELLED')),
+  offered_at timestamptz NOT NULL DEFAULT now(),
+  offer_until timestamptz NOT NULL DEFAULT (now() + interval '5 minutes'),
+  student_id int REFERENCES users(id),
+  drop_point jsonb,
+  submitted_at timestamptz,
+  clean_photo bytea,
+  disposal_photo bytea,
+  review_note text
+);
+CREATE UNIQUE INDEX IF NOT EXISTS collection_tasks_one_open ON collection_tasks(bin_id)
+  WHERE status IN ('OFFERED', 'CLAIMED', 'REVIEW', 'COLLECTOR');
+CREATE INDEX IF NOT EXISTS collection_tasks_student ON collection_tasks(student_id, id DESC);
 
 CREATE TABLE IF NOT EXISTS telemetry (
   id bigserial PRIMARY KEY,

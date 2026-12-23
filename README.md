@@ -139,6 +139,13 @@ Mỗi dòng trong danh sách thùng có **Ẩn / Hiện lại** và **Xoá** (xo
 
 Các trang: **Tổng quan** (quản trị) có danh sách thu gom sắp được theo từng cột, lần thu gần nhất, thống kê theo khu vực và mục **Bất thường** (kèm nguyên nhân và số liệu đo); **Thu gom** (nhân viên và quản trị) có bản đồ và danh sách lọc theo khu vực, sắp theo mức đầy, phân trang, nút **Tìm đường tối ưu** qua các thùng đang hiện; bấm tên thùng để xem chi tiết và xác nhận đã thu.
 
+### Thu gom trong khuôn viên HUST
+
+1. Admin vào **Nhiệm vụ** để đặt tên và tọa độ điểm đổ rác quy định. Vào **Quản trị** để tạo tài khoản **Sinh viên** và **Nhân viên thu gom**.
+2. Chỉ thùng đang hoạt động có tọa độ thuộc khuôn viên HUST mới mở nhiệm vụ khi chạm ngưỡng đầy. Để demo, tìm một thùng mô phỏng trong khuôn viên (ví dụ `DEMO-03`) ở danh sách quản trị và bấm **Mô phỏng thùng đầy**. Thao tác này chạy cả khi chưa kết nối MQTT.
+3. Sinh viên xem thông báo trong mục **Nhiệm vụ** và có 5 phút để nhận. Người nhận thấy tọa độ thùng và điểm đổ rác. Hết giờ hoặc sinh viên chuyển việc thì nhân viên thấy nhiệm vụ trong tài khoản của mình.
+4. Sinh viên gửi hai ảnh, một ảnh thùng đã đổ và một ảnh rác ở điểm quy định. Thùng mô phỏng có nút **Chụp ảnh mô phỏng** cho từng ảnh. Admin xem ảnh để duyệt hoặc yêu cầu gửi lại. Sau 5 lượt được duyệt, tài khoản hiển thị 1 điểm rèn luyện mô phỏng.
+
 ### 3.5 Nạp firmware ESP32
 
 1. Arduino IDE → mở `firmware/smart_waste/smart_waste.ino`.

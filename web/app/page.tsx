@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import { isOnCampus } from '@/lib/campus';
 import { BinMap } from '@/components/BinMap';
 import { FillBar, Shell, StateBadge } from '@/components/Shell';
 import { useSort } from '@/components/Sort';
@@ -65,7 +66,7 @@ function DashboardBody() {
         <div className="kpi"><b>{alerts?.length ?? 0}</b><span>Cảnh báo đang mở</span></div>
       </div>
 
-      <div className="card"><h2>Bản đồ khuôn viên Bách khoa</h2><BinMap bins={bins} height={460} /></div>
+      <div className="card"><h2>Bản đồ khuôn viên Bách khoa</h2><BinMap bins={bins.filter((bin) => isOnCampus(bin.lat, bin.lng))} height={460} /></div>
 
       <div className="card">
         <div className="row" style={{ justifyContent: 'space-between' }}>

@@ -1,10 +1,11 @@
 'use client';
 import { type FormEvent, useState } from 'react';
 import { Shell, StateBadge } from '@/components/Shell';
-import { api, type Bin, useLive, useSocket } from '@/lib/api';
+import { isOnCampus } from '@/lib/campus';
+import { api, type Bin, ROLE_LABEL, type User, useLive, useSocket } from '@/lib/api';
 
 type Area = { id: number; name: string };
-type UserRow = { id: number; name: string; email: string; role: string };
+type UserRow = User & { email: string };
 type DeletedBin = { id: number; code: string; name: string; deleted_at: string };
 
 const num = (v: FormDataEntryValue | null) => (v === null || v === '' ? null : Number(v));
@@ -68,6 +69,13 @@ function Admin() {
 
   const command = (bin: Bin, cmd: string, target?: string) =>
     run(() => api(`/bins/${bin.id}/command`, { method: 'POST', json: { cmd, target } }));
+
+  async function fillDemo(bin: Bin) {
+    await run(async () => {
+      await api(`/collection-tasks/demo/${bin.id}`, { method: 'POST' });
+      await reloadBins();
+    });
+  }
 
   const b = editing;
   return (
@@ -135,6 +143,8 @@ function Admin() {
                       if (editing?.id === bin.id) setEditing(null);
                       reloadBins(); reloadDeleted();
                     })}>Xoá</button>
+                    {bin.source === 'SIMULATED' && bin.status === 'ACTIVE' && isOnCampus(bin.lat, bin.lng) &&
+                      <button onClick={() => fillDemo(bin)}>Mô phỏng thùng đầy</button>}
                     {bin.source === 'REAL' && bin.status === 'ACTIVE' && <>
                       <button onClick={() => command(bin, 'ping')}>Ping</button>
                       <button onClick={() => command(bin, 'calibrate', 'empty')} title="Thùng rỗng, nắp đóng">Đo mốc rỗng</button>
@@ -167,11 +177,11 @@ function Admin() {
             <label>Tên<input name="name" required /></label>
             <label>Email<input name="email" type="email" required /></label>
             <label>Mật khẩu (≥ 8 ký tự)<input name="password" type="password" minLength={8} required /></label>
-            <label>Vai trò<select name="role"><option value="COLLECTOR">Nhân viên thu gom</option><option value="ADMIN">Quản trị</option></select></label>
+            <label>Vai trò<select name="role"><option value="COLLECTOR">Nhân viên thu gom</option><option value="STUDENT">Sinh viên</option><option value="ADMIN">Quản trị</option></select></label>
             <button className="primary">Tạo tài khoản</button>
           </form>
           <div className="table-box" style={{ marginTop: 12 }}><table><tbody>
-            {users?.map((u) => <tr key={u.id}><td>{u.name}</td><td>{u.email}</td><td>{u.role === 'ADMIN' ? 'Quản trị' : 'Nhân viên'}</td></tr>)}
+            {users?.map((u) => <tr key={u.id}><td>{u.name}</td><td>{u.email}</td><td>{ROLE_LABEL[u.role]}</td></tr>)}
           </tbody></table></div>
         </div>
     </>

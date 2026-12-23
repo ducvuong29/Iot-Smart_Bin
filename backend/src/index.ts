@@ -4,6 +4,7 @@ import { ZodError } from 'zod';
 import { initSchema, q } from './db.ts';
 import { hashPassword } from './auth.ts';
 import { api } from './api.ts';
+import { syncCollectionTasks } from './collection-tasks.ts';
 import { startMqtt } from './mqtt.ts';
 import { startSimulator } from './sim.ts';
 import { type Bin, clock, connection, lastSeen, loadLastSeen, openAlert } from './state.ts';
@@ -27,10 +28,16 @@ await loadLastSeen();
 
 const app = express();
 app.set('trust proxy', 'loopback'); // web Next.js chuyển tiếp /api từ cùng máy
-app.use(express.json({ limit: '20kb' }));
+const parseJson = express.json({ limit: '20kb' });
+app.use((req, res, next) => {
+  if (req.method === 'POST' && /^\/api\/collection-tasks\/[^/]+\/proof\/?$/i.test(req.path)) return next();
+  parseJson(req, res, next);
+});
 app.use('/api', api);
 app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   if (err instanceof ZodError) return res.status(400).json({ error: err.issues[0]?.message ?? 'Dữ liệu không hợp lệ' });
+  if ((err as { status?: number })?.status === 413) return res.status(413).json({ error: 'Dữ liệu gửi lên quá lớn' });
+  if ((err as { status?: number })?.status === 400) return res.status(400).json({ error: 'Dữ liệu không hợp lệ' });
   console.error(err);
   res.status(500).json({ error: 'Lỗi máy chủ' });
 });
@@ -39,6 +46,9 @@ const server = createServer(app);
 attachWebSocket(server);
 startMqtt();
 startSimulator();
+const refreshTasks = () => syncCollectionTasks().catch((e: Error) => console.error('[nhiem vu]', e.message));
+await refreshTasks();
+setInterval(refreshTasks, 2000);
 
 // Phát hiện thiết bị im lặng quá 2 chu kỳ gửi (bổ sung cho LWT của broker)
 setInterval(async () => {

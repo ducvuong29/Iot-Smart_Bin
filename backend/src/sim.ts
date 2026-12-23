@@ -4,6 +4,7 @@
 // Tham số đo (sample_s, period_s, change_pct, ngưỡng, mốc) lấy từ cấu hình thùng trên trang Quản trị.
 // Tắt bằng SIMULATOR=off trong .env; SIM_SPEED = rác đầy nhanh gấp bao nhiêu lần thực tế (mặc định 30).
 import { q } from './db.ts';
+import { isOnCampus } from '../../web/lib/campus-boundary.mts';
 import { mqttReady, publishAs } from './mqtt.ts';
 import type { Bin } from './state.ts';
 
@@ -37,7 +38,7 @@ export function empty(sim: Sim, now: number, sampleMs: number, rand = Math.rando
 }
 
 // Một lần đo. Trả về bản tin cần gửi (theo đúng quy tắc gửi của firmware) và có bấm nút "đã thu" hay không.
-export function step(sim: Sim, cfg: SimConfig, now: number, speed: number, sampleMs: number, rand = Math.random) {
+export function step(sim: Sim, cfg: SimConfig, now: number, speed: number, sampleMs: number, rand = Math.random, autoCollect = true) {
   const hours = (now - sim.lastSampleAt) / 3_600_000;
   sim.lastSampleAt = now;
   sim.fill = Math.min(100, sim.fill + sim.rate * hourFactor(new Date(now).getHours()) * speed * hours);
@@ -48,7 +49,7 @@ export function step(sim: Sim, cfg: SimConfig, now: number, speed: number, sampl
   if (now >= sim.lidUntil) {
     const r = rand();
     // Thu gom: đầy thì sớm muộn có người tới thu; sắp đầy thì thỉnh thoảng được thu theo tuyến
-    if ((sim.fill >= cfg.full_pct && r < 0.03) || (sim.fill >= cfg.warn_pct && r < 0.004)) {
+    if (autoCollect && ((sim.fill >= cfg.full_pct && r < 0.03) || (sim.fill >= cfg.warn_pct && r < 0.004))) {
       empty(sim, now, sampleMs, rand);                      // giảm hết → server tính một lần thu
       button = rand() < 0.5;                                // một nửa số lần nhân viên bấm nút trên thùng
     } else if (sim.fill >= 25 && r > 0.997) {               // hiếm: rác bị lấy bớt một phần → server cảnh báo giảm bất thường
@@ -94,6 +95,11 @@ export function simCollected(bin: Bin) {
   if (sim) empty(sim, Date.now(), bin.sample_s * 1000);
 }
 
+export function simFilled(binId: number) {
+  const sim = sims.get(binId);
+  if (sim) sim.fill = 100;
+}
+
 export function startSimulator() {
   if (process.env.SIMULATOR === 'off') return console.log('[mo phong] tat (SIMULATOR=off)');
   const speed = Number(process.env.SIM_SPEED ?? 30);
@@ -117,7 +123,7 @@ export function startSimulator() {
           publishAs(bin.code, 'status', 'online', true);
         }
         if (sim.lastSentAt && now - sim.lastSampleAt < sampleMs) continue;
-        const { telemetry, button } = step(sim, bin, now, speed, sampleMs);
+        const { telemetry, button } = step(sim, bin, now, speed, sampleMs, Math.random, !isOnCampus(bin.lat, bin.lng));
         if (button) publishAs(bin.code, 'event', JSON.stringify({ boot_id: BOOT_ID, seq: ++sim.seq, age_ms: 0, type: 'COLLECTION' }));
         if (telemetry) {
           publishAs(bin.code, 'telemetry', JSON.stringify({ boot_id: BOOT_ID, seq: ++sim.seq, age_ms: 0, ...telemetry, source: 'SIMULATED' }));
